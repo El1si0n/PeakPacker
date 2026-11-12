@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import type { Item, Category } from '../types';
-import { X, Save, Loader2, Link as LinkIcon, Image as ImageIcon, Pencil, Grid, PackagePlus, Info } from 'lucide-react';
+import { X, Save, Loader2, Link as LinkIcon, Image as ImageIcon, Pencil, Grid, PackagePlus, Info, Sparkles } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { BRANDS_DIRECTORY } from '../lib/brands';
+import { GEAR_PRESETS, type GearPreset } from '../lib/gearCatalog';
 import { useUI } from '../contexts/UIContext';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -36,7 +37,10 @@ export function ItemModal({ isOpen, onClose, onSave, initialData }: ItemModalPro
 
   useEffect(() => {
     if (initialData) {
-      setFormData(initialData);
+      setFormData({
+        ...initialData,
+        currency: initialData.currency || localStorage.getItem('preferred_devise') || '€'
+      });
     } else {
       setFormData({
         name: '',
@@ -53,20 +57,35 @@ export function ItemModal({ isOpen, onClose, onSave, initialData }: ItemModalPro
     }
   }, [initialData, isOpen]);
 
+  // Suggestions intelligentes depuis le catalogue de matériel connu
+  const matchingPresets = useMemo(() => {
+    const query = (formData.name || '').trim().toLowerCase();
+    if (!query || query.length < 2 || initialData) return [];
+    return GEAR_PRESETS.filter(
+      (p) =>
+        p.name.toLowerCase().includes(query) ||
+        p.brand.toLowerCase().includes(query) ||
+        `${p.brand} ${p.name}`.toLowerCase().includes(query)
+    ).slice(0, 4);
+  }, [formData.name, initialData]);
+
+  const applyPreset = (preset: GearPreset) => {
+    setFormData((prev) => ({
+      ...prev,
+      name: preset.name,
+      brand: preset.brand,
+      category: preset.category,
+      weight: preset.weight,
+      price: preset.price ?? prev.price ?? 0
+    }));
+    toast({ message: `Caractéristiques de "${preset.brand} ${preset.name}" pré-remplies ! ✨` });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     try {
-      // Sécurité : au lieu de faire crasher Supabase car la colonne "currency" n'existe pas,
-      // on l'ajoute dans les notes si c'est différent de l'Euro, puis on le supprime de l'objet.
-      const dataToSave = { ...formData } as any;
-      if (dataToSave.currency && dataToSave.currency !== '€') {
-        const deviseNote = `[Prix payé en ${dataToSave.currency}]`;
-        dataToSave.notes = dataToSave.notes ? `${deviseNote}\n${dataToSave.notes}` : deviseNote;
-      }
-      delete dataToSave.currency;
-
-      await onSave(dataToSave);
+      await onSave(formData);
       
       // Cleanup de l'ancienne image de storage si elle a été changée
       if (initialData?.image_url && initialData.image_url !== formData.image_url) {
@@ -145,8 +164,25 @@ export function ItemModal({ isOpen, onClose, onSave, initialData }: ItemModalPro
                         value={formData.name || ''}
                         onChange={(e) => handleChange('name', e.target.value)}
                         className="w-full h-[52px] bg-[var(--bg-color)] border-2 border-[var(--border-color)] rounded-2xl px-4 outline-none focus:border-[var(--color-primary)] focus:ring-4 focus:ring-[var(--color-primary)]/10 transition-all font-medium text-[var(--text-color)]"
-                        placeholder="ex: Hubba Hubba NX"
+                        placeholder="ex: Hubba Hubba NX, NeoAir XLite, PocketRocket..."
                       />
+                      {matchingPresets.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1 animate-in fade-in duration-150">
+                          <span className="text-[11px] font-bold text-[var(--color-primary)] flex items-center gap-1 mr-1">
+                            <Sparkles size={12} /> Auto-remplir :
+                          </span>
+                          {matchingPresets.map((preset) => (
+                            <button
+                              key={`${preset.brand}-${preset.name}`}
+                              type="button"
+                              onClick={() => applyPreset(preset)}
+                              className="text-xs px-2.5 py-1 rounded-full bg-[var(--bg-color)] border border-[var(--border-color)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors font-medium text-[var(--text-color)]"
+                            >
+                              {preset.brand} {preset.name} <span className="text-[var(--text-muted)]">({preset.weight}g)</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     
                     <div className="flex flex-col gap-2">

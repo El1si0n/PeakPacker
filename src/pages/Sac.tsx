@@ -2,12 +2,13 @@ import { useState, useMemo, useEffect } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Sector } from "recharts";
 import { 
   Plus, Trash2, Weight, Shirt, Droplet, Archive, Backpack, X, 
-  Search, Filter, SlidersHorizontal, ArrowDownAZ, Tag, ChevronLeft, Minus, Share2, PackagePlus, Users, Globe, LogOut
+  Search, Filter, SlidersHorizontal, ArrowDownAZ, Tag, ChevronLeft, Minus, Share2, PackagePlus, Users, Globe, LogOut, Copy
 } from "lucide-react";
 import type { Item, PackItem, Category, PackConfig, BagCollaborator } from "../types";
 import { getCategoryIcon } from "../lib/icons";
 
 import { supabase } from "../lib/supabase";
+import { bagsService } from "../services/api";
 import { useAuth } from "../contexts/AuthContext";
 import { useUI } from "../contexts/UIContext";
 import { BAG_ICONS, getBagIcon } from "../lib/bagIcons";
@@ -103,35 +104,49 @@ export default function Sac() {
     }
   }, [user]);
 
-  const joinBag = async (bagId: string) => {
+  const joinBag = async (bagTokenOrId: string) => {
     if (!user) return;
     
-    const { data: existing } = await supabase.from('bag_collaborators')
-      .select('*')
-      .eq('bag_id', bagId)
-      .eq('user_id', user.id)
-      .single();
+    // 1. Essayer via la fonction RPC sécurisée join_bag_by_token (accepte invite_token ou id)
+    const { data: rpcBagId, error: rpcError } = await supabase.rpc('join_bag_by_token', {
+      token_or_id: bagTokenOrId,
+      user_email: user.email || 'Anonyme'
+    });
 
-    if (!existing) {
-      const { error } = await supabase.from('bag_collaborators').insert({
-        bag_id: bagId,
-        user_id: user.id,
-        email: user.email || 'Anonyme',
-        role: 'member'
-      });
-      if (error) {
-        toast({ message: "Erreur lors de l'accès au sac partagé.", type: "error" });
-      } else {
-        toast({ message: "Vous avez rejoint la configuration d'expédition !", type: "success" });
+    let targetBagId = rpcBagId as string | null;
+
+    if (rpcError || !targetBagId) {
+      // 2. Fallback direct si la fonction RPC n'est pas encore installée dans Supabase
+      targetBagId = bagTokenOrId;
+      const { data: existing } = await supabase.from('bag_collaborators')
+        .select('*')
+        .eq('bag_id', targetBagId)
+        .eq('user_id', user.id)
+        .single();
+
+      if (!existing) {
+        const { error } = await supabase.from('bag_collaborators').insert({
+          bag_id: targetBagId,
+          user_id: user.id,
+          email: user.email || 'Anonyme',
+          role: 'member'
+        });
+        if (error) {
+          toast({ message: "Erreur lors de l'accès au sac partagé.", type: "error" });
+        } else {
+          toast({ message: "Vous avez rejoint la configuration d'expédition !", type: "success" });
+        }
       }
+    } else {
+      toast({ message: "Vous avez rejoint la configuration d'expédition !", type: "success" });
     }
     
     // Nettoyer l'URL
     const newUrl = window.location.pathname;
     window.history.replaceState({}, document.title, newUrl);
     
-    fetchData();
-    setSelectedConfigId(bagId);
+    await fetchData();
+    setSelectedConfigId(targetBagId);
   };
 
   useEffect(() => {
@@ -142,34 +157,20 @@ export default function Sac() {
 
   const fetchData = async () => {
     if (!user) return;
-    
-    // Fetch Inventory. Grâce à nos nouvelles RLS, on récupère notre inventaire ET celui des amis avec qui on partage un sac !
-    const { data: invData } = await supabase.from('inventory').select('*');
-    setInventoryItems((invData as Item[]) || []);
 
-    // Fetch Bags (seuls ceux que je possède ou collabore remonteront grâce au RLS)
-    const { data: bagsData } = await supabase
-      .from('bags')
-      .select('*, bag_items(*, item:inventory(*)), bag_collaborators(user_id, role, email)')
-      .order('created_at', { ascending: false });
+    // Affichage instantané depuis le cache local si disponible
+    const cached = bagsService.getCached(user.id);
+    if (cached && configs.length === 0) {
+      setInventoryItems(cached.inventory);
+      setConfigs(cached.configs);
+    }
     
-    if (bagsData) {
-      const parsedConfigs: PackConfig[] = bagsData.map(b => ({
-        id: b.id,
-        name: b.name,
-        icon: b.icon,
-        user_id: b.user_id,
-        collaborators: b.bag_collaborators || [],
-        items: b.bag_items.map((bi: any) => ({
-          id: bi.id,
-          item: bi.item as Item,
-          isConsumable: bi.is_consumable,
-          isWorn: bi.is_worn,
-          quantity: bi.quantity,
-          assigned_to: bi.assigned_to
-        }))
-      }));
-      setConfigs(parsedConfigs);
+    try {
+      const { configs: freshConfigs, inventory: freshInventory } = await bagsService.fetchAllWithInventory(user.id);
+      setInventoryItems(freshInventory);
+      setConfigs(freshConfigs);
+    } catch (e) {
+      console.error(e);
     }
   };
 
@@ -468,9 +469,24 @@ export default function Sac() {
   const handleSharePack = async () => {
     if (!activeConfig) return;
     
-    const shareUrl = `${window.location.origin}/sac?join=${activeConfig.id}`;
+    const token = activeConfig.invite_token || activeConfig.id;
+    const shareUrl = `${window.location.origin}/sac?join=${token}`;
     navigator.clipboard.writeText(shareUrl);
     toast({ message: "Lien d'invitation copié dans ton presse-papier ! Partage-le avec tes amis.", type: "success", duration: 5000 });
+  };
+
+  const handleDuplicateBag = async () => {
+    if (!activeConfig || !user) return;
+    try {
+      const newBagId = await bagsService.duplicateBag(user.id, user.email || '', activeConfig);
+      await fetchData();
+      setSelectedConfigId(newBagId);
+      setSelectedTabUserId("global");
+      toast({ message: `Configuration "${activeConfig.name}" dupliquée avec succès ! 🎉`, type: "success" });
+    } catch (e) {
+      console.error(e);
+      toast({ message: "Erreur lors de la duplication du sac.", type: "error" });
+    }
   };
 
   const addItemToPack = async (item: Item) => {
@@ -529,6 +545,14 @@ export default function Sac() {
           </button>
           
           <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              onClick={handleDuplicateBag}
+              className="text-[var(--text-muted)] bg-[var(--surface-color)] border border-[var(--border-color)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] transition-colors px-4 py-2 sm:px-5 sm:py-2.5 rounded-full cursor-pointer font-bold flex items-center gap-2 text-sm shadow-sm"
+              title="Dupliquer cette configuration de sac"
+            >
+              <Copy size={16} />
+              <span className="hidden sm:inline">Dupliquer</span>
+            </button>
             <button
               onClick={async () => {
                 const shareId = crypto.randomUUID();

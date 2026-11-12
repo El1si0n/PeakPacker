@@ -3,6 +3,7 @@ import {
   Radar as RadarIcon, Plus, Loader2 
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
+import { getCachedData, setCachedData } from "../services/api";
 import { useAuth } from "../contexts/AuthContext";
 import { useUI } from "../contexts/UIContext";
 import { ItemModal } from "../components/ItemModal";
@@ -27,6 +28,8 @@ function BrandCard({ brand }: { brand: typeof MOCK_BRANDS[0] }) {
           <img 
             src={`https://www.google.com/s2/favicons?domain=${brand.domain}&sz=64`} 
             alt={brand.name} 
+            referrerPolicy="no-referrer"
+            loading="lazy"
             onError={() => setError(true)}
             className="w-full h-full object-contain p-2"
           />
@@ -51,6 +54,13 @@ export default function Radar() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
+  const [preferredCurrency, setPreferredCurrency] = useState(localStorage.getItem('preferred_devise') || '€');
+
+  useEffect(() => {
+    const onCurrencyUpdate = () => setPreferredCurrency(localStorage.getItem('preferred_devise') || '€');
+    window.addEventListener('currency_updated', onCurrencyUpdate);
+    return () => window.removeEventListener('currency_updated', onCurrencyUpdate);
+  }, []);
 
   useEffect(() => {
     fetchRadarItems();
@@ -58,7 +68,14 @@ export default function Radar() {
 
   const fetchRadarItems = async () => {
     if (!user) return;
-    setLoading(true);
+    const cached = getCachedData<Item[]>(`radar_${user.id}`);
+    if (cached) {
+      setItems(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     const { data, error } = await supabase
       .from('radar_items')
       .select('*')
@@ -68,7 +85,9 @@ export default function Radar() {
     if (error) {
       console.error(error);
     } else {
-      setItems(data as Item[]);
+      const fresh = (data as Item[]) || [];
+      setItems(fresh);
+      setCachedData(`radar_${user.id}`, fresh);
     }
     setLoading(false);
   };
@@ -76,38 +95,42 @@ export default function Radar() {
   const handleSave = async (itemData: Partial<Item>) => {
     if (!user) return;
 
+    const payload: Record<string, any> = {
+      name: itemData.name,
+      category: itemData.category,
+      brand: itemData.brand,
+      weight: itemData.weight,
+      price: itemData.price || 0,
+      currency: itemData.currency || preferredCurrency,
+      url: itemData.url,
+      image_url: itemData.image_url,
+      quantity: itemData.quantity || 1,
+      notes: itemData.notes
+    };
+
     if (itemData.id) {
-      const { error } = await supabase
-        .from('radar_items')
-        .update({
-          name: itemData.name,
-          category: itemData.category,
-          brand: itemData.brand,
-          weight: itemData.weight,
-          price: itemData.price || 0,
-          url: itemData.url,
-          image_url: itemData.image_url,
-          quantity: itemData.quantity || 1,
-          notes: itemData.notes
-        })
-        .eq('id', itemData.id);
-      if (error) throw error;
+      const { error } = await supabase.from('radar_items').update(payload).eq('id', itemData.id);
+      if (error) {
+        if (error.message?.includes('currency')) {
+          delete payload.currency;
+          const retry = await supabase.from('radar_items').update(payload).eq('id', itemData.id);
+          if (retry.error) throw retry.error;
+        } else {
+          throw error;
+        }
+      }
     } else {
-      const { error } = await supabase
-        .from('radar_items')
-        .insert({
-          user_id: user.id,
-          name: itemData.name,
-          category: itemData.category,
-          brand: itemData.brand,
-          weight: itemData.weight,
-          price: itemData.price || 0,
-          url: itemData.url,
-          image_url: itemData.image_url,
-          quantity: itemData.quantity || 1,
-          notes: itemData.notes
-        });
-      if (error) throw error;
+      payload.user_id = user.id;
+      const { error } = await supabase.from('radar_items').insert(payload);
+      if (error) {
+        if (error.message?.includes('currency')) {
+          delete payload.currency;
+          const retry = await supabase.from('radar_items').insert(payload);
+          if (retry.error) throw retry.error;
+        } else {
+          throw error;
+        }
+      }
     }
     fetchRadarItems();
   };
@@ -189,7 +212,7 @@ export default function Radar() {
           {items.length > 0 && (
             <div className="hidden md:flex flex-col items-end mr-4">
               <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">Budget Cible</span>
-              <span className="text-2xl font-black text-[var(--text-color)]">{totalPrice.toFixed(0)} €</span>
+              <span className="text-2xl font-black text-[var(--text-color)]">{totalPrice.toFixed(0)} {preferredCurrency}</span>
             </div>
           )}
           <button 

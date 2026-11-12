@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { Mountain, Loader2 } from 'lucide-react';
+import { LegalModal } from '../components/LegalModal';
 
 export default function Auth() {
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isSignUp, setIsSignUp] = useState(false);
+  const [isLegalOpen, setIsLegalOpen] = useState(false);
   const [message, setMessage] = useState<{ type: 'error' | 'success', text: string } | null>(null);
 
   const handleResetPassword = async () => {
@@ -136,7 +138,19 @@ export default function Auth() {
             : "Pas encore de compte ? Inscris-toi"}
         </button>
 
+        <div className="mt-6 pt-4 border-t border-[var(--border-color)] text-center">
+          <button
+            type="button"
+            onClick={() => setIsLegalOpen(true)}
+            className="text-xs text-[var(--text-muted)] hover:text-[var(--color-primary)] transition-colors underline underline-offset-2"
+          >
+            Mentions légales & Politique de confidentialité (RGPD)
+          </button>
+        </div>
+
       </div>
+
+      <LegalModal isOpen={isLegalOpen} onClose={() => setIsLegalOpen(false)} />
 
     </div>
   );

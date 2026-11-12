@@ -1,0 +1,33 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # S'exécute tous les lundis et jeudis à 08:00 UTC (empêche la pause après 7 jours d'inactivité)
+    - cron: '0 8 * * 1,4'
+  workflow_dispatch: # Permet de le lancer manuellement depuis l'onglet Actions de GitHub
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST API & Auth Health
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "⚠️ Les secrets VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY ne sont pas encore configurés dans GitHub Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          echo "Pinging Supabase instance at $SUPABASE_URL..."
+          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            "$SUPABASE_URL/rest/v1/public_shared_packs?select=id&limit=1" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY")
+          echo "Response HTTP status: $HTTP_STATUS"
+          if [ "$HTTP_STATUS" -ge 200 ] && [ "$HTTP_STATUS" -lt 300 ]; then
+            echo "✅ Supabase est actif !"
+          else
+            echo "❌ Erreur lors du ping Supabase (HTTP $HTTP_STATUS)"
+            exit 1
+          fi

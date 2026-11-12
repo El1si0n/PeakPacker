@@ -19,6 +19,7 @@ export interface Item {
   brand?: string;
   weight: number;
   price?: number;
+  currency?: string;
   image_url?: string;
   url?: string;
   quantity: number;
@@ -47,6 +48,7 @@ export interface PackConfig {
   name: string;
   icon?: string;
   user_id?: string; // the owner
+  invite_token?: string;
   items: PackItem[];
   collaborators?: BagCollaborator[];
 }

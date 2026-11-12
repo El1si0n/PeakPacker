@@ -6,6 +6,7 @@ import { ItemModal } from "../components/ItemModal";
 import { EmptyState } from "../components/EmptyState";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "../lib/supabase";
+import { inventoryService } from "../services/api";
 import { useAuth } from "../contexts/AuthContext";
 import { useUI } from "../contexts/UIContext";
 
@@ -28,6 +29,13 @@ export default function Inventaire() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<Item | null>(null);
+  const [preferredCurrency, setPreferredCurrency] = useState(localStorage.getItem('preferred_devise') || '€');
+
+  useEffect(() => {
+    const onCurrencyUpdate = () => setPreferredCurrency(localStorage.getItem('preferred_devise') || '€');
+    window.addEventListener('currency_updated', onCurrencyUpdate);
+    return () => window.removeEventListener('currency_updated', onCurrencyUpdate);
+  }, []);
 
   useEffect(() => {
     fetchItems();
@@ -35,61 +43,28 @@ export default function Inventaire() {
 
   const fetchItems = async () => {
     if (!user) return;
-    setLoading(true);
-    const { data, error } = await supabase
-      .from('inventory')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false });
-    
-    if (error) {
-      console.error(error);
+    // Affichage instantané depuis le cache local si disponible
+    const cached = inventoryService.getCached(user.id);
+    if (cached) {
+      setItems(cached);
+      setLoading(false);
     } else {
-      setItems(data as Item[]);
+      setLoading(true);
     }
-    setLoading(false);
+
+    try {
+      const freshItems = await inventoryService.fetchAll(user.id);
+      setItems(freshItems);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSave = async (itemData: Partial<Item>) => {
     if (!user) return;
-
-    if (itemData.id) {
-      // Update
-      const { error } = await supabase
-        .from('inventory')
-        .update({
-          name: itemData.name,
-          category: itemData.category,
-          brand: itemData.brand,
-          weight: itemData.weight,
-          price: itemData.price || 0,
-          url: itemData.url,
-          image_url: itemData.image_url,
-          quantity: itemData.quantity || 1,
-          notes: itemData.notes
-        })
-        .eq('id', itemData.id);
-
-      if (error) throw error;
-    } else {
-      // Insert
-      const { error } = await supabase
-        .from('inventory')
-        .insert({
-          user_id: user.id,
-          name: itemData.name,
-          category: itemData.category,
-          brand: itemData.brand,
-          weight: itemData.weight,
-          price: itemData.price || 0,
-          url: itemData.url,
-          image_url: itemData.image_url,
-          quantity: itemData.quantity || 1,
-          notes: itemData.notes
-        });
-
-      if (error) throw error;
-    }
+    await inventoryService.save(user.id, itemData);
     fetchItems();
   };
 
@@ -100,23 +75,13 @@ export default function Inventaire() {
       message: "Cette action est irréversible et retirera cet équipement de vos sacs.",
       confirmText: "Supprimer",
       onConfirm: async () => {
-        const { error } = await supabase
-          .from('inventory')
-          .delete()
-          .eq('id', id);
-        if (error) {
-          toast({ message: "Erreur lors de la suppression.", type: "error" });
-          console.error(error);
-        } else {
-          // Cleanup de l'image orpheline dans Supabase Storage
-          if (itemToDelete?.image_url && itemToDelete.image_url.includes('/storage/v1/object/public/images/')) {
-            const matches = itemToDelete.image_url.match(/public\/images\/(.+)$/);
-            if (matches && matches[1]) {
-              supabase.storage.from('images').remove([matches[1]]).catch(console.warn);
-            }
-          }
+        try {
+          await inventoryService.remove(id, itemToDelete?.image_url);
           toast({ message: "Équipement supprimé avec succès." });
           fetchItems();
+        } catch (error) {
+          toast({ message: "Erreur lors de la suppression.", type: "error" });
+          console.error(error);
         }
       }
     });
@@ -262,7 +227,7 @@ export default function Inventaire() {
           <div className="hidden md:flex flex-col items-end flex-shrink-0">
             <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">Valeur totale</span>
             <span className="text-2xl font-black text-[var(--text-color)]">
-              {filteredItems.reduce((sum, item) => sum + (item.price || 0) * (item.quantity || 1), 0).toFixed(0)} €
+              {filteredItems.reduce((sum, item) => sum + (item.price || 0) * (item.quantity || 1), 0).toFixed(0)} {preferredCurrency}
             </span>
           </div>
         )}

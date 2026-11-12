@@ -24,6 +24,8 @@ export function BrandBadge({ brandName }: { brandName?: string }) {
       <img 
         src={`https://www.google.com/s2/favicons?domain=${brandData.domain}&sz=64`} 
         alt={brandName} 
+        referrerPolicy="no-referrer"
+        loading="lazy"
         onError={() => setError(true)}
         className="w-full h-full object-contain p-1"
       />

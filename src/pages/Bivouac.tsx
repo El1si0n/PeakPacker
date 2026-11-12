@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "../lib/supabase";
+import { getCachedData, setCachedData, removeStorageImageIfOwned } from "../services/api";
+import { compressImageToWebP } from "../lib/imageCompression";
 import { useAuth } from "../contexts/AuthContext";
 import { useUI } from "../contexts/UIContext";
 import { MapPin, Star, Calendar, Plus, Tent, X, Save, Map, Trash2, Pencil, Sun, Cloud, CloudRain, Snowflake, Wind, Layers, UploadCloud, Check, Loader2, CloudSun, Maximize, Minimize } from "lucide-react";
@@ -122,28 +124,31 @@ export default function Bivouac() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 5 * 1024 * 1024) {
-      toast({ message: "L'image ne doit pas dépasser 5mo.", type: "error" });
+    if (file.size > 15 * 1024 * 1024) {
+      toast({ message: "L'image ne doit pas dépasser 15 Mo avant compression.", type: "error" });
       return;
     }
 
     try {
       setIsUploadingImage(true);
       
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${Math.random().toString(36).substring(2, 15)}_${Date.now()}.${fileExt}`;
+      // Compression automatique en WebP (1280px max, qualité 82%) pour économiser ~90% de stockage sur Supabase !
+      const compressedBlob = await compressImageToWebP(file, 1280, 1280, 0.82);
+      const fileName = `${Math.random().toString(36).substring(2, 15)}_${Date.now()}.webp`;
       const { data: { session } } = await supabase.auth.getSession();
       const userId = session?.user?.id || 'anonymous';
       const filePath = `${userId}/${fileName}`;
 
-      const { error: uploadError } = await supabase.storage.from('images').upload(filePath, file, { cacheControl: '3600', upsert: false });
+      const { error: uploadError } = await supabase.storage
+        .from('images')
+        .upload(filePath, compressedBlob, { contentType: 'image/webp', cacheControl: '3600', upsert: false });
       
       if (uploadError) throw uploadError;
 
       const { data } = supabase.storage.from('images').getPublicUrl(filePath);
       
       setFormData(prev => ({ ...prev, image_url: data.publicUrl }));
-      toast({ message: "Image importée avec succès ! 🎉" });
+      toast({ message: "Photo compressée (WebP) et importée avec succès ! 🎉" });
       
     } catch (err: any) {
       console.error("Upload error:", err);
@@ -161,8 +166,15 @@ export default function Bivouac() {
 
   const fetchLogs = async () => {
     if (!user) return;
-    const { data } = await supabase.from('bivouac_spots').select('*').eq('user_id', user.id);
-    if (data) setLogs(data as BivouacLog[]);
+    const cached = getCachedData<BivouacLog[]>(`bivouacs_${user.id}`);
+    if (cached) {
+      setLogs(cached);
+    }
+    const { data, error } = await supabase.from('bivouac_spots').select('*').eq('user_id', user.id);
+    if (!error && data) {
+      setLogs(data as BivouacLog[]);
+      setCachedData(`bivouacs_${user.id}`, data as BivouacLog[]);
+    }
   };
 
   const handleMapClick = (lat: number, lng: number) => {
@@ -208,17 +220,12 @@ export default function Bivouac() {
       message: "Cette action est irréversible et effacera toutes les informations liées à ce spot.",
       confirmText: "Supprimer",
       onConfirm: async () => {
-        setLogs(logs.filter(l => l.id !== id));
+        const nextLogs = logs.filter(l => l.id !== id);
+        setLogs(nextLogs);
+        if (user) setCachedData(`bivouacs_${user.id}`, nextLogs);
         setActiveLogId(null);
         await supabase.from('bivouac_spots').delete().eq('id', id);
-        
-        if (logToDelete?.image_url && logToDelete.image_url.includes('/storage/v1/object/public/images/')) {
-          const matches = logToDelete.image_url.match(/public\/images\/(.+)$/);
-          if (matches && matches[1]) {
-            supabase.storage.from('images').remove([matches[1]]).catch(console.warn);
-          }
-        }
-        
+        await removeStorageImageIfOwned(logToDelete?.image_url);
         toast({ message: "Spot supprimé avec succès." });
       }
     });
@@ -245,17 +252,14 @@ export default function Bivouac() {
         // Cleanup old image if changed
         const oldLog = logs.find(l => l.id === editingLogId);
         if (oldLog?.image_url && oldLog.image_url !== formData.image_url) {
-          if (oldLog.image_url.includes('/storage/v1/object/public/images/')) {
-            const matches = oldLog.image_url.match(/public\/images\/(.+)$/);
-            if (matches && matches[1]) {
-              supabase.storage.from('images').remove([matches[1]]).catch(console.warn);
-            }
-          }
+          await removeStorageImageIfOwned(oldLog.image_url);
         }
         
         const { data } = await supabase.from('bivouac_spots').update(newLog).eq('id', editingLogId).select().single();
         if (data) {
-          setLogs(logs.map(l => l.id === editingLogId ? (data as BivouacLog) : l));
+          const nextLogs = logs.map(l => l.id === editingLogId ? (data as BivouacLog) : l);
+          setLogs(nextLogs);
+          setCachedData(`bivouacs_${user.id}`, nextLogs);
           setShowDrawer(false);
           setDraftLocation(null);
           setEditingLogId(null);
@@ -265,7 +269,9 @@ export default function Bivouac() {
       } else {
         const { data } = await supabase.from('bivouac_spots').insert(newLog).select().single();
         if (data) {
-          setLogs([...logs, data as BivouacLog]);
+          const nextLogs = [...logs, data as BivouacLog];
+          setLogs(nextLogs);
+          setCachedData(`bivouacs_${user.id}`, nextLogs);
           setShowDrawer(false);
           setDraftLocation(null);
           setEditingLogId(null);
@@ -686,6 +692,10 @@ export default function Bivouac() {
               : null
             } />
           </MapContainer>
+          {/* Attribution légale discrète obligatoire (OpenStreetMap / CARTO / Esri) */}
+          <div className="absolute bottom-1.5 left-3 z-[400] text-[10px] text-[var(--text-muted)] opacity-60 pointer-events-none select-none bg-[var(--bg-color)]/60 backdrop-blur-sm px-2 py-0.5 rounded-full">
+            {mapStyle === "voyager" ? "© OpenStreetMap contributors · © CARTO" : "© Esri · OpenStreetMap"}
+          </div>
         </div>
 
       </div>

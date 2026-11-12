@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "../lib/supabase";
+import { getCachedData, setCachedData } from "../services/api";
 import { useAuth } from "../contexts/AuthContext";
 import { useUI } from "../contexts/UIContext";
 import { getBagIcon } from "../lib/bagIcons";
@@ -185,6 +186,14 @@ export default function CheckPoint() {
   const [activeBagName, setActiveBagName] = useState<string | null>(() => {
     return localStorage.getItem('peakpacker_active_bag_name');
   });
+  const debounceTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const updateTasksAndCache = (newTasks: Task[]) => {
+    setTasks(newTasks);
+    if (user) {
+      setCachedData(`tasks_${user.id}`, newTasks);
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -195,13 +204,20 @@ export default function CheckPoint() {
 
   const fetchTasks = async () => {
     if (!user) return;
-    const { data } = await supabase
+    const cached = getCachedData<Task[]>(`tasks_${user.id}`);
+    if (cached) {
+      setTasks(cached);
+    }
+
+    const { data, error } = await supabase
       .from('tasks')
       .select('*')
       .eq('user_id', user.id)
       .order('order_index', { ascending: true });
     
-    if (data) setTasks(data as Task[]);
+    if (!error && data) {
+      updateTasksAndCache(data as Task[]);
+    }
   };
 
   const fetchBags = async () => {
@@ -224,7 +240,7 @@ export default function CheckPoint() {
     const newCompleted = !task.completed;
     
     const newTasks = tasks.map(t => t.id === id ? { ...t, completed: newCompleted } : t);
-    setTasks(newTasks);
+    updateTasksAndCache(newTasks);
 
     if (newCompleted) {
       const catTasks = newTasks.filter(t => t.category === task.category);
@@ -262,13 +278,22 @@ export default function CheckPoint() {
   };
 
   const removeTask = async (id: string) => {
-    setTasks(tasks.filter(t => t.id !== id));
+    updateTasksAndCache(tasks.filter(t => t.id !== id));
     await supabase.from('tasks').delete().eq('id', id);
   };
 
-  const updateTaskText = async (id: string, newText: string) => {
-    setTasks(tasks.map(t => t.id === id ? { ...t, text: newText } : t));
-    await supabase.from('tasks').update({ text: newText }).eq('id', id);
+  const updateTaskText = (id: string, newText: string) => {
+    const nextTasks = tasks.map(t => t.id === id ? { ...t, text: newText } : t);
+    updateTasksAndCache(nextTasks);
+
+    // Debounce de 500ms pour éviter de spammer Supabase à chaque frappe clavier
+    if (debounceTimersRef.current[id]) {
+      clearTimeout(debounceTimersRef.current[id]);
+    }
+    debounceTimersRef.current[id] = setTimeout(() => {
+      supabase.from('tasks').update({ text: newText }).eq('id', id).then();
+      delete debounceTimersRef.current[id];
+    }, 500);
   };
 
   const addTaskToCategory = async (categoryId: Task["category"]) => {
@@ -285,7 +310,7 @@ export default function CheckPoint() {
       order_index: nextOrder
     }).select().single();
 
-    if (data) setTasks([...tasks, data as Task]);
+    if (data) updateTasksAndCache([...tasks, data as Task]);
   };
 
   const handleImportBag = async (configId: string) => {
@@ -331,7 +356,7 @@ export default function CheckPoint() {
 
     if (newTasksToInsert.length > 0) {
       const { data } = await supabase.from('tasks').insert(newTasksToInsert).select();
-      if (data) setTasks([...currentTasks, ...(data as Task[])]);
+      if (data) updateTasksAndCache([...currentTasks, ...(data as Task[])]);
     }
   };
 
@@ -341,7 +366,7 @@ export default function CheckPoint() {
       message: "Êtes-vous sûr de vouloir supprimer toute la liste ?",
       confirmText: "Vider",
       onConfirm: async () => {
-        setTasks([]);
+        updateTasksAndCache([]);
         setActiveBagName(null);
         localStorage.removeItem('peakpacker_active_bag_name');
         if (user) await supabase.from('tasks').delete().eq('user_id', user.id);

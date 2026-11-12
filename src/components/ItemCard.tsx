@@ -4,6 +4,9 @@ import { BrandBadge } from "./BrandBadge";
 import { getCategoryIcon } from "../lib/icons";
 
 export function ItemCard({ item, onEdit, onDelete, onBuy }: { item: Item, onEdit?: () => void, onDelete?: () => void, onBuy?: () => void }) {
+  const defaultCurrency = typeof window !== 'undefined' ? (localStorage.getItem('preferred_devise') || '€') : '€';
+  const displayCurrency = item.currency || defaultCurrency;
+
   return (
     <div className="group flex flex-col bg-[var(--bg-color)] border border-[var(--border-color)] rounded-[16px] overflow-hidden hover:border-[var(--color-primary)]/40 hover:shadow-lg hover:-translate-y-1 transition-all duration-300 ease-out">
       {/* Image container */}
@@ -78,7 +81,7 @@ export function ItemCard({ item, onEdit, onDelete, onBuy }: { item: Item, onEdit
             {(item.price ?? 0) > 0 && (
               <div className="flex items-center gap-1.5 text-[var(--text-color)] font-medium">
                 <Tag size={16} className="text-[var(--text-muted)]" />
-                <span>{item.price} <span className="text-[var(--text-muted)] font-normal">€</span></span>
+                <span>{item.price} <span className="text-[var(--text-muted)] font-normal">{displayCurrency}</span></span>
               </div>
             )}
           </div>

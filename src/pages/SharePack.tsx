@@ -201,7 +201,7 @@ export default function SharePack() {
                           return (
                             <div className="w-10 h-10 flex-shrink-0 flex items-center justify-center bg-white rounded-lg border border-[var(--border-color)] overflow-hidden">
                               {brandData ? (
-                                <img src={`https://www.google.com/s2/favicons?domain=${brandData.domain}&sz=64`} alt={pi.item.brand} className="w-full h-full object-contain p-1.5" />
+                                <img src={`https://www.google.com/s2/favicons?domain=${brandData.domain}&sz=64`} alt={pi.item.brand} referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-contain p-1.5" />
                               ) : (
                                 <span className="text-[8px] font-black uppercase text-[var(--color-primary)]">{pi.item.brand.substring(0, 3)}</span>
                               )}

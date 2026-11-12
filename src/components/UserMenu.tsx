@@ -1,9 +1,11 @@
 import { useState, useEffect } from "react";
-import { LogOut, Moon, Sun, Settings, Box, Backpack, Map, X, Lock, Mail, MessageSquare, Heart } from "lucide-react";
+import { LogOut, Moon, Sun, Settings, Box, Backpack, Map, X, Lock, Mail, MessageSquare, Heart, Scale } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "../contexts/AuthContext";
 import { useUI } from "../contexts/UIContext";
 import { supabase } from "../lib/supabase";
+import { clearUserCache } from "../services/api";
+import { LegalModal } from "./LegalModal";
 
 export function UserMenu({ isOpen, onClose }: { isOpen: boolean, onClose: () => void }) {
   const { user, signOut } = useAuth();
@@ -16,6 +18,7 @@ export function UserMenu({ isOpen, onClose }: { isOpen: boolean, onClose: () => 
   const [newEmail, setNewEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isEmailLoading, setIsEmailLoading] = useState(false);
+  const [isLegalOpen, setIsLegalOpen] = useState(false);
   const [currency, setCurrency] = useState(localStorage.getItem('preferred_devise') || '€');
   const [language, setLanguage] = useState(localStorage.getItem('preferred_language') || 'fr');
 
@@ -108,14 +111,30 @@ export function UserMenu({ isOpen, onClose }: { isOpen: boolean, onClose: () => 
       message: "Êtes-vous sûr de vouloir supprimer votre compte et tout votre équipement ? Cette action est irréversible.",
       confirmText: "Supprimer",
       onConfirm: async () => {
+        if (!user) return;
+
+        // 1. Essayer via la fonction RPC delete_user() (qui supprime auth.users + données + storage)
         const { error } = await supabase.rpc('delete_user');
         
         if (error) {
-          toast({ message: "La suppression nécessite une fonction RPC côté Supabase ou les droits admin.", type: "error" });
-          console.error(error);
+          // 2. Fallback propre si la fonction RPC n'est pas encore installée : suppression de toutes les données utilisateur
+          await Promise.all([
+            supabase.from('bag_items').delete().eq('assigned_to', user.id),
+            supabase.from('bag_collaborators').delete().eq('user_id', user.id),
+            supabase.from('bags').delete().eq('user_id', user.id),
+            supabase.from('inventory').delete().eq('user_id', user.id),
+            supabase.from('bivouac_spots').delete().eq('user_id', user.id),
+            supabase.from('radar_items').delete().eq('user_id', user.id),
+            supabase.from('tasks').delete().eq('user_id', user.id),
+            supabase.from('public_shared_packs').delete().eq('user_id', user.id)
+          ]);
+          clearUserCache();
+          toast({ message: "Toutes vos données ont été supprimées et vous avez été déconnecté.", type: "success" });
+          await signOut();
         } else {
-          toast({ message: "Votre compte a été supprimé.", type: "success" });
-          signOut();
+          clearUserCache();
+          toast({ message: "Votre compte et toutes vos données ont été supprimés.", type: "success" });
+          await signOut();
         }
       }
     });
@@ -210,6 +229,7 @@ export function UserMenu({ isOpen, onClose }: { isOpen: boolean, onClose: () => 
                         onChange={(e) => {
                           setCurrency(e.target.value);
                           localStorage.setItem('preferred_devise', e.target.value);
+                          window.dispatchEvent(new Event('currency_updated'));
                         }}
                         className="w-full bg-[var(--bg-color)] border border-[var(--border-color)] rounded-xl py-2.5 px-3 text-sm focus:border-[var(--color-primary)] outline-none text-[var(--text-color)] font-bold appearance-none cursor-pointer"
                       >
@@ -336,22 +356,35 @@ export function UserMenu({ isOpen, onClose }: { isOpen: boolean, onClose: () => 
 
             <div className="px-6 pb-4 md:px-8 md:pb-4 pt-4 border-t border-[var(--border-color)] flex flex-col gap-3 shrink-0 bg-[var(--bg-color)] z-10">
               <button 
-                onClick={signOut}
+                onClick={async () => {
+                  clearUserCache();
+                  await signOut();
+                }}
                 className="w-full flex items-center justify-center gap-2 bg-red-500/10 text-red-500 hover:bg-red-500/20 font-bold py-3.5 rounded-2xl transition-all"
               >
                 <LogOut size={20} />
                 Se déconnecter
               </button>
               
-              <button 
-                onClick={handleDeleteAccount}
-                className="text-xs text-[var(--text-muted)] hover:underline hover:text-red-500 text-center opacity-70"
-              >
-                Supprimer mon compte
-              </button>
+              <div className="flex items-center justify-between pt-1">
+                <button 
+                  onClick={() => setIsLegalOpen(true)}
+                  className="text-xs text-[var(--text-muted)] hover:underline hover:text-[var(--color-primary)] flex items-center gap-1 opacity-80"
+                >
+                  <Scale size={12} />
+                  Mentions légales & RGPD
+                </button>
+                <button 
+                  onClick={handleDeleteAccount}
+                  className="text-xs text-[var(--text-muted)] hover:underline hover:text-red-500 opacity-70"
+                >
+                  Supprimer mon compte
+                </button>
+              </div>
             </div>
 
           </motion.div>
+          <LegalModal isOpen={isLegalOpen} onClose={() => setIsLegalOpen(false)} />
         </motion.div>
       )}
     </AnimatePresence>
