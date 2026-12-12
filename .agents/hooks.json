@@ -1,0 +1,11 @@
+{
+  "verify-before-stop": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node -e 'const path=require(\"path\"),fs=require(\"fs\"),{spawnSync}=require(\"child_process\");let d=\"\";process.stdin.on(\"data\",c=>d+=c);process.stdin.on(\"end\",()=>{try{const p=JSON.parse(d||\"{}\");if(p.continuationActive||p.terminationReason!==\"NO_TOOL_CALL\"){console.log(JSON.stringify({decision:\"allow\"}));return;}const root=path.resolve(process.cwd(),\"..\");if(!fs.existsSync(path.join(root,\"package.json\"))){console.log(JSON.stringify({decision:\"allow\"}));return;}const r=spawnSync(\"npm\",[\"run\",\"check\"],{cwd:root,encoding:\"utf8\"});if(r.status!==0){const out=((r.stdout||\"\")+\"\\n\"+(r.stderr||\"\")).trim().slice(-1500);console.log(JSON.stringify({decision:\"continue\",reason:\"npm run check a détecté des erreurs TypeScript, ESLint ou Vitest. Corrige-les avant de conclure :\\n\"+out}));}else{console.log(JSON.stringify({decision:\"allow\"}));}}catch{console.log(JSON.stringify({decision:\"allow\"}));}});'",
+        "timeout": 30
+      }
+    ]
+  }
+}

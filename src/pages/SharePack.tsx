@@ -1,83 +1,68 @@
-import { useEffect, useState, useMemo } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
-import { Loader2, AlertCircle, Weight, ExternalLink, Mountain } from 'lucide-react';
-import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
-import { getCategoryIcon } from '../lib/icons';
-import { BRANDS_DIRECTORY } from '../lib/brands';
+import { useEffect, useMemo, useState } from "react";
+import { AlertCircle, Droplet, ExternalLink, Loader2, Mountain, Shirt, Weight } from "lucide-react";
+import { Link, useParams } from "react-router-dom";
+import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
+import { translateSupabaseError } from "../lib/authErrors";
+import { BRANDS_DIRECTORY } from "../lib/brands";
+import { getCategoryIcon } from "../lib/icons";
+import {
+  calculateCategoryBreakdown,
+  calculatePackMetrics,
+  formatWeight,
+  sanitizeExternalUrl,
+} from "../lib/packMetrics";
+import { shareService } from "../services/api";
+import type { PackItem, SharedPackRecord } from "../types";
 
-const COLORS = ['#FF5A00', '#3B82F6', '#10B981', '#8B5CF6', '#EC4899', '#F59E0B', '#64748B'];
+const COLORS = ["#FF5A00", "#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#06B6D4", "#64748B"];
 
 export default function SharePack() {
   const { id } = useParams<{ id: string }>();
   const [loading, setLoading] = useState(true);
-  const [packData, setPackData] = useState<any>(null);
+  const [packData, setPackData] = useState<SharedPackRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchSharedPack = async () => {
+      if (!id) {
+        setError("Lien de partage invalide.");
+        setLoading(false);
+        return;
+      }
       setLoading(true);
+      setError(null);
       try {
-        const { data, error } = await supabase
-          .from('public_shared_packs')
-          .select('*')
-          .eq('id', id)
-          .single();
-
-        if (error) throw error;
-        if (!data) throw new Error("Sac introuvable");
-
-        setPackData(data);
-      } catch (err: any) {
-        setError(err.message || "Impossible de charger ce sac");
+        const record = await shareService.fetchSharedPack(id);
+        if (!record) {
+          setError("Ce sac partagé n'existe pas ou a été supprimé.");
+        } else {
+          setPackData(record);
+        }
+      } catch (err: unknown) {
+        setError(translateSupabaseError(err, "Impossible de charger ce sac partagé."));
       } finally {
         setLoading(false);
       }
     };
 
-    if (id) fetchSharedPack();
+    void fetchSharedPack();
   }, [id]);
 
-  const { base, consumable, worn } = useMemo(() => {
-    if (!packData || !packData.data) return { base: 0, consumable: 0, worn: 0 };
-    let base = 0, consumable = 0, worn = 0;
-    packData.data.forEach((pi: any) => {
-      const w = (pi.item?.weight || 0) * pi.quantity;
-      if (pi.isWorn) worn += w;
-      else if (pi.isConsumable) consumable += w;
-      else base += w;
-    });
-    return { base, consumable, worn };
-  }, [packData]);
-
-  const chartData = useMemo(() => {
-    if (!packData || !packData.data) return [];
-    const categoriesMap = new Map<string, number>();
-    packData.data.forEach((pi: any) => {
-      if (!pi.isWorn) {
-        const cat = pi.item?.category || "Autre";
-        const w = (pi.item?.weight || 0) * pi.quantity;
-        categoriesMap.set(cat, (categoriesMap.get(cat) || 0) + w);
-      }
-    });
-    return Array.from(categoriesMap.entries())
-      .map(([name, value]) => ({ name, value }))
-      .sort((a,b) => b.value - a.value);
-  }, [packData]);
+  const metrics = useMemo(() => calculatePackMetrics(packData?.data ?? []), [packData]);
+  const chartData = useMemo(() => calculateCategoryBreakdown(packData?.data ?? [], false), [packData]);
 
   const groupedItems = useMemo(() => {
-    if (!packData || !packData.data) return [];
-    const groups: Record<string, any[]> = {};
-    packData.data.forEach((pi: any) => {
-      if (pi.isWorn) return;
-      const cat = pi.item?.category || "Autre";
-      if (!groups[cat]) groups[cat] = [];
-      groups[cat].push(pi);
-    });
-    return Object.entries(groups).sort((a,b) => b[1].length - a[1].length);
+    if (!packData?.data) return [];
+    const groups: Record<string, PackItem[]> = {};
+    for (const pi of packData.data) {
+      if (!pi.item) continue;
+      const cat = pi.item.category || "Autre";
+      const bucket = groups[cat] ?? [];
+      bucket.push(pi);
+      groups[cat] = bucket;
+    }
+    return Object.entries(groups).sort((a, b) => b[1].length - a[1].length);
   }, [packData]);
-
-  const formatWeight = (g: number) => g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${Math.round(g)} g`;
 
   if (loading) {
     return (
@@ -90,12 +75,13 @@ export default function SharePack() {
   if (error || !packData) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--bg-color)] p-4 text-center">
-        <AlertCircle className="w-16 h-16 text-red-500 mb-4 opacity-50" />
-        <h1 className="text-2xl font-bold text-[var(--text-color)] mb-2">Oups !</h1>
-        <p className="text-[var(--text-muted)] mb-6 max-w-md">
-          {error || "Ce sac n'existe plus ou le lien est invalide."}
-        </p>
-        <Link to="/" className="px-6 py-3 bg-[var(--color-primary)] text-white rounded-full font-bold">
+        <AlertCircle className="w-16 h-16 text-red-500 mb-4 opacity-60" />
+        <h1 className="text-2xl font-bold text-[var(--text-color)] mb-2">Sac introuvable</h1>
+        <p className="text-[var(--text-muted)] mb-6 max-w-md">{error}</p>
+        <Link
+          to="/"
+          className="px-6 py-3 bg-[var(--color-primary)] text-white rounded-full font-bold hover:brightness-110 transition-all"
+        >
           Créer mon propre sac sur PeakPacker
         </Link>
       </div>
@@ -111,157 +97,261 @@ export default function SharePack() {
             <div className="w-10 h-10 rounded-2xl bg-[var(--color-primary)] flex items-center justify-center shadow-lg shadow-[var(--color-primary)]/20">
               <Mountain className="text-white w-6 h-6" />
             </div>
-            <span className="font-bold text-lg tracking-tight text-[var(--text-color)]">PeakPacker</span>
+            <span className="font-bold text-lg tracking-tight text-[var(--text-color)]">
+              PeakPacker
+            </span>
           </div>
-          
+
           <h1 className="text-3xl sm:text-5xl font-black text-[var(--text-color)] mb-2 tracking-tight">
             {packData.name}
           </h1>
-          <p className="text-[var(--text-muted)] mb-8">Partagé depuis l'application PeakPacker</p>
-          
-          <div className="flex items-end justify-center gap-2 mb-4">
-            <span className="text-6xl sm:text-7xl font-black text-[var(--color-primary)] tracking-tighter leading-none">
-              {formatWeight(base)}
+          <p className="text-[var(--text-muted)] mb-8 text-sm">
+            Configuration partagée depuis PeakPacker
+          </p>
+
+          <div className="flex items-end justify-center gap-2 mb-2 tabular-nums">
+            <span className="text-5xl sm:text-7xl font-black text-[var(--color-primary)] tracking-tighter leading-none">
+              {formatWeight(metrics.base)}
             </span>
           </div>
-          <span className="font-bold text-[var(--text-muted)] uppercase tracking-widest text-sm mt-2">Poids de base</span>
-          
+          <span className="font-bold text-[var(--text-muted)] uppercase tracking-widest text-xs mt-1">
+            Poids de base
+          </span>
+
           {/* Side metrics */}
-          <div className="flex gap-8 mt-8 pt-8 border-t border-[var(--border-color)] justify-center w-full max-w-md">
+          <div className="grid grid-cols-3 gap-4 sm:gap-8 mt-8 pt-8 border-t border-[var(--border-color)] w-full max-w-lg tabular-nums">
             <div className="flex flex-col">
-              <span className="text-[var(--text-color)] font-bold text-xl">{formatWeight(consumable)}</span>
-              <span className="text-[var(--text-muted)] text-xs uppercase font-semibold">Consommables</span>
+              <span className="text-[var(--text-color)] font-bold text-lg sm:text-xl">
+                {formatWeight(metrics.consumable)}
+              </span>
+              <span className="text-[var(--text-muted)] text-[11px] uppercase font-semibold">
+                Consommables
+              </span>
             </div>
             <div className="flex flex-col">
-              <span className="text-[var(--text-color)] font-bold text-xl">{formatWeight(worn)}</span>
-              <span className="text-[var(--text-muted)] text-xs uppercase font-semibold">Porté sur soi</span>
+              <span className="text-[var(--text-color)] font-bold text-lg sm:text-xl">
+                {formatWeight(metrics.worn)}
+              </span>
+              <span className="text-[var(--text-muted)] text-[11px] uppercase font-semibold">
+                Porté sur soi
+              </span>
+            </div>
+            <div className="flex flex-col">
+              <span className="text-[var(--color-primary)] font-black text-lg sm:text-xl">
+                {formatWeight(metrics.totalOnBack)}
+              </span>
+              <span className="text-[var(--text-muted)] text-[11px] uppercase font-semibold">
+                Total sur le dos
+              </span>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="max-w-4xl mx-auto px-4 py-12 flex flex-col md:flex-row gap-12 items-start">
+      <div className="max-w-4xl mx-auto px-4 py-10 flex flex-col md:flex-row gap-10 items-start">
         {/* Chart Column */}
-        <div className="w-full md:w-1/3 flex flex-col sticky top-8">
-          <h3 className="font-bold mb-6 text-lg text-[var(--text-color)] border-b border-[var(--border-color)] pb-2">Répartition</h3>
-          <div className="h-64 w-full relative -mx-4 sm:mx-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={chartData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={2} dataKey="value" stroke="none">
-                  {chartData.map((_, index) => (
-                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                  ))}
-                </Pie>
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <div className="text-center">
-                <span className="block text-[var(--text-muted)] text-[9px] sm:text-[10px] font-bold uppercase tracking-wider mb-0.5">Total Emporté</span>
-                <span className="block text-[var(--text-color)] font-black text-lg sm:text-xl">{formatWeight(base + consumable)}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3 mt-4">
-            {chartData.map((data, index) => (
-              <div key={data.name} className="flex items-center justify-between text-sm">
-                <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full" style={{ backgroundColor: COLORS[index % COLORS.length] }}></div>
-                  <span className="font-medium text-[var(--text-color)] flex items-center gap-1.5">
-                    {getCategoryIcon(data.name)} {data.name}
-                  </span>
+        <div className="w-full md:w-1/3 flex flex-col md:sticky md:top-8">
+          <h2 className="font-bold mb-4 text-lg text-[var(--text-color)] border-b border-[var(--border-color)] pb-2">
+            Répartition sur le dos
+          </h2>
+          {chartData.length > 0 ? (
+            <>
+              <div className="h-60 w-full relative">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={chartData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={58}
+                      outerRadius={80}
+                      paddingAngle={2}
+                      dataKey="value"
+                      stroke="none"
+                    >
+                      {chartData.map((entry, index) => (
+                        <Cell key={entry.name} fill={COLORS[index % COLORS.length]} />
+                      ))}
+                    </Pie>
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none tabular-nums">
+                  <div className="text-center">
+                    <span className="block text-[var(--text-muted)] text-[10px] font-bold uppercase tracking-wider mb-0.5">
+                      Sur le dos
+                    </span>
+                    <span className="block text-[var(--text-color)] font-black text-lg">
+                      {formatWeight(metrics.totalOnBack)}
+                    </span>
+                  </div>
                 </div>
-                <span className="font-bold text-[var(--text-muted)]">{formatWeight(data.value)}</span>
               </div>
-            ))}
-          </div>
+
+              <div className="flex flex-col gap-2.5 mt-4 tabular-nums">
+                {chartData.map((data, index) => (
+                  <div key={data.name} className="flex items-center justify-between text-sm">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="w-3 h-3 rounded-full shrink-0"
+                        style={{ backgroundColor: COLORS[index % COLORS.length] }}
+                      />
+                      <span className="font-medium text-[var(--text-color)] flex items-center gap-1.5">
+                        {getCategoryIcon(data.name)} {data.name}
+                      </span>
+                    </div>
+                    <span className="font-bold text-[var(--text-muted)]">
+                      {formatWeight(data.value)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-[var(--text-muted)]">Aucun poids porté dans le sac.</p>
+          )}
         </div>
 
         {/* List Column */}
         <div className="w-full md:w-2/3 flex flex-col gap-8">
-          {groupedItems.map(([category, items]) => {
-            const catWeight = items.reduce((sum, pi) => sum + (pi.item?.weight || 0) * pi.quantity, 0);
+          {groupedItems.map(([category, catItems]) => {
+            const catWeight = catItems.reduce(
+              (sum, pi) => sum + (pi.isWorn ? 0 : (pi.item?.weight ?? 0) * pi.quantity),
+              0
+            );
             return (
               <div key={category} className="flex flex-col">
-                <div className="flex items-center justify-between mb-4 border-b border-[var(--border-color)] pb-2">
+                <div className="flex items-center justify-between mb-3 border-b border-[var(--border-color)] pb-2 tabular-nums">
                   <h3 className="font-bold text-lg text-[var(--text-color)] flex items-center gap-2">
                     {getCategoryIcon(category)} {category}
                   </h3>
-                  <span className="font-bold text-[var(--color-primary)]">{formatWeight(catWeight)}</span>
+                  <span className="font-bold text-[var(--color-primary)]">
+                    {formatWeight(catWeight)}
+                  </span>
                 </div>
 
-                <div className="flex flex-col gap-3">
-                  {items.map(pi => (
-                    <div key={pi.id} className="flex items-center justify-between bg-[var(--surface-color)] border border-[var(--border-color)] p-3 rounded-2xl relative overflow-hidden group">
-                      
-                      {/* Left: Brand logo & name */}
-                      <div className="flex items-center gap-4 z-10 w-2/3">
-                        {pi.item?.brand ? (() => {
-                          const brandData = BRANDS_DIRECTORY.find(b => b.name.toLowerCase() === pi.item.brand?.toLowerCase());
-                          return (
+                <div className="flex flex-col gap-2.5">
+                  {catItems.map((pi) => {
+                    const safeUrl = sanitizeExternalUrl(pi.item?.url);
+                    const totalItemWeight = (pi.item?.weight ?? 0) * (pi.quantity || 1);
+                    const brandData = pi.item?.brand
+                      ? BRANDS_DIRECTORY.find(
+                          (b) => b.name.toLowerCase() === pi.item.brand?.toLowerCase()
+                        )
+                      : undefined;
+
+                    return (
+                      <div
+                        key={pi.id}
+                        className={`flex items-center justify-between bg-[var(--surface-color)] border border-[var(--border-color)] p-3 rounded-2xl gap-3 ${
+                          pi.isWorn ? "opacity-80" : ""
+                        }`}
+                      >
+                        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                          {pi.item?.brand ? (
                             <div className="w-10 h-10 flex-shrink-0 flex items-center justify-center bg-white rounded-lg border border-[var(--border-color)] overflow-hidden">
                               {brandData ? (
-                                <img src={`https://www.google.com/s2/favicons?domain=${brandData.domain}&sz=64`} alt={pi.item.brand} referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-contain p-1.5" />
+                                <img
+                                  src={`https://www.google.com/s2/favicons?domain=${brandData.domain}&sz=64`}
+                                  alt={pi.item.brand}
+                                  referrerPolicy="no-referrer"
+                                  loading="lazy"
+                                  className="w-full h-full object-contain p-1.5"
+                                />
                               ) : (
-                                <span className="text-[8px] font-black uppercase text-[var(--color-primary)]">{pi.item.brand.substring(0, 3)}</span>
+                                <span className="text-[9px] font-black uppercase text-[var(--color-primary)]">
+                                  {pi.item.brand.substring(0, 3)}
+                                </span>
                               )}
                             </div>
-                          );
-                        })() : (
-                          <div className="w-10 h-10 flex-shrink-0 flex items-center justify-center bg-[var(--bg-color)] rounded-lg border border-[var(--border-color)]">
-                            {getCategoryIcon(pi.item?.category || "Autre")}
-                          </div>
-                        )}
-                        <div className="flex flex-col overflow-hidden">
-                          {pi.item?.brand && (
-                            <span className="text-[10px] font-black uppercase tracking-widest text-[var(--color-primary)] opacity-80">{pi.item.brand}</span>
+                          ) : (
+                            <div className="w-10 h-10 flex-shrink-0 flex items-center justify-center bg-[var(--bg-color)] rounded-lg border border-[var(--border-color)]">
+                              {getCategoryIcon(pi.item?.category || "Autre")}
+                            </div>
                           )}
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-[var(--text-color)] truncate">{pi.item?.name}</span>
-                            {pi.quantity > 1 && (
-                              <span className="text-xs font-bold bg-[var(--border-color)] px-1.5 py-0.5 rounded text-[var(--text-muted)]">x{pi.quantity}</span>
+
+                          <div className="flex flex-col min-w-0">
+                            {pi.item?.brand && (
+                              <span className="text-[10px] font-black uppercase tracking-widest text-[var(--color-primary)] opacity-85">
+                                {pi.item.brand}
+                              </span>
                             )}
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-semibold text-[var(--text-color)] truncate">
+                                {pi.item?.name}
+                              </span>
+                              {pi.quantity > 1 && (
+                                <span className="text-xs font-bold bg-[var(--border-color)] px-1.5 py-0.5 rounded text-[var(--text-muted)] tabular-nums">
+                                  x{pi.quantity}
+                                </span>
+                              )}
+                              {pi.isWorn && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500">
+                                  <Shirt size={11} /> Porté
+                                </span>
+                              )}
+                              {pi.isConsumable && !pi.isWorn && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-500">
+                                  <Droplet size={11} /> Conso
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      {/* Right: Weight and Link */}
-                      <div className="flex items-center gap-3 z-10">
-                        <span className="font-bold text-[var(--text-color)] flex items-center gap-1">
-                          <Weight size={14} className="text-[var(--text-muted)]" />
-                          {pi.item?.weight * pi.quantity}g
-                        </span>
-                        {pi.item?.url && (
-                          <a href={pi.item.url} target="_blank" rel="noreferrer" className="p-2 bg-[var(--bg-color)] rounded-lg text-[var(--text-muted)] hover:text-[var(--color-primary)] transition-colors">
-                            <ExternalLink size={14} />
-                          </a>
-                        )}
+                        <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
+                          <span
+                            className={`font-bold flex items-center gap-1 text-sm ${
+                              pi.isWorn
+                                ? "text-[var(--text-muted)] line-through"
+                                : "text-[var(--text-color)]"
+                            }`}
+                          >
+                            <Weight size={14} className="text-[var(--text-muted)]" />
+                            {formatWeight(totalItemWeight)}
+                          </span>
+                          {safeUrl && (
+                            <a
+                              href={safeUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`Lien produit ${pi.item?.name}`}
+                              className="p-2 bg-[var(--bg-color)] rounded-lg text-[var(--text-muted)] hover:text-[var(--color-primary)] transition-colors"
+                            >
+                              <ExternalLink size={14} />
+                            </a>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             );
           })}
         </div>
       </div>
-      
+
       {/* Footer CTA */}
-      <div className="max-w-4xl mx-4 lg:mx-auto mt-16 mb-8 p-6 sm:p-10 bg-[var(--surface-color)]/80 backdrop-blur-md rounded-[2rem] border border-[var(--border-color)] flex flex-col md:flex-row items-center gap-8 justify-between shadow-sm">
+      <div className="max-w-4xl mx-4 lg:mx-auto mt-12 mb-8 p-6 sm:p-10 bg-[var(--surface-color)]/80 backdrop-blur-md rounded-3xl border border-[var(--border-color)] flex flex-col md:flex-row items-center gap-8 justify-between shadow-sm">
         <div className="flex flex-col md:flex-row items-center md:items-start gap-6 text-center md:text-left flex-1">
-          <div className="w-16 h-16 sm:w-20 sm:h-20 flex-shrink-0 bg-[var(--color-primary)] rounded-[20px] flex items-center justify-center shadow-xl shadow-[var(--color-primary)]/20">
-            <Mountain className="text-white w-8 h-8 sm:w-10 sm:h-10" />
+          <div className="w-16 h-16 flex-shrink-0 bg-[var(--color-primary)] rounded-2xl flex items-center justify-center shadow-xl shadow-[var(--color-primary)]/20">
+            <Mountain className="text-white w-8 h-8" />
           </div>
           <div className="flex flex-col justify-center">
-            <h3 className="font-black text-2xl sm:text-3xl text-[var(--text-color)] mb-2 tracking-tight">Crée ton propre sac</h3>
+            <h2 className="font-black text-2xl sm:text-3xl text-[var(--text-color)] mb-2 tracking-tight">
+              Créez votre propre sac
+            </h2>
             <p className="text-[var(--text-muted)] text-sm sm:text-base max-w-lg leading-relaxed">
-              PeakPacker est l'application pour les randonneurs qui permet de gérer ton inventaire, configurer tes sacs, et bien plus encore comme organiser ton bivouac.
+              PeakPacker aide les randonneurs à référencer leur matériel, alléger leurs sacs en solo ou en groupe, et documenter leurs spots de bivouac.
             </p>
           </div>
         </div>
-        
-        <Link to="/" className="w-full md:w-auto px-8 py-4 bg-[var(--color-primary)] text-white font-bold text-base sm:text-lg rounded-2xl hover:brightness-110 active:scale-95 transition-all shadow-xl shadow-[var(--color-primary)]/20 whitespace-nowrap text-center flex-shrink-0">
-          Créer un compte
+
+        <Link
+          to="/"
+          className="w-full md:w-auto px-8 py-4 bg-[var(--color-primary)] text-white font-bold text-base rounded-2xl hover:brightness-110 active:scale-95 transition-all shadow-xl shadow-[var(--color-primary)]/20 whitespace-nowrap text-center flex-shrink-0"
+        >
+          Ouvrir PeakPacker
         </Link>
       </div>
     </div>
