@@ -1,15 +1,16 @@
+@import "@fontsource-variable/inter";
 @import "tailwindcss";
 
 @theme {
   --color-primary: #FF5A00;
   --color-bg-light: #ffffff;
   --color-bg-dark: #0a0a0a;
-  --color-surface-light: #f3f4f6;
-  --color-surface-dark: #121212;
-  --color-border-light: #e5e7eb;
+  --color-surface-light: #f4f4f5;
+  --color-surface-dark: #141416;
+  --color-border-light: #e4e4e7;
   --color-border-dark: #27272a;
-  --font-sans: 'Inter', system-ui, sans-serif;
-  
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, sans-serif;
+
   --radius-xl: 1rem;
 }
 
@@ -17,15 +18,16 @@
   :root {
     --bg-color: var(--color-bg-light);
     --surface-color: var(--color-surface-light);
-    --text-color: #1a1a1a;
-    --text-muted: #6b7280;
+    --text-color: #18181b;
+    --text-muted: #71717a;
     --border-color: var(--color-border-light);
+    color-scheme: light;
   }
 
   :root[data-theme="dark"] {
     --bg-color: var(--color-bg-dark);
     --surface-color: var(--color-surface-dark);
-    --text-color: #ededed;
+    --text-color: #f4f4f5;
     --text-muted: #a1a1aa;
     --border-color: var(--color-border-dark);
     color-scheme: dark;
@@ -49,6 +51,77 @@
   }
   .scrollbar-none::-webkit-scrollbar {
     display: none;
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  .field-sizing-content {
+    field-sizing: content;
+  }
+}
+
+/* Native <dialog> Top-Layer & @starting-style animations */
+dialog.pp-dialog::backdrop {
+  background-color: rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(4px);
+  animation: pp-fade-in 0.18s ease-out;
+}
+
+dialog.pp-dialog[open] {
+  animation: pp-scale-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pp-toast {
+  animation: pp-toast-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pp-popover-in {
+  animation: pp-scale-in 0.15s ease-out;
+}
+
+@keyframes pp-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pp-scale-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pp-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  dialog.pp-dialog::backdrop,
+  dialog.pp-dialog[open],
+  .pp-toast,
+  .pp-popover-in {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -85,7 +158,8 @@
   border-bottom: none !important;
 }
 
-.leaflet-control-zoom-in, .leaflet-control-zoom-out {
+.leaflet-control-zoom-in,
+.leaflet-control-zoom-out {
   text-indent: 0 !important;
   text-decoration: none !important;
 }

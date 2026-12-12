@@ -1,24 +1,43 @@
-import { ExternalLink, Edit2, Trash2, Weight, Tag, CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Edit2, ExternalLink, Tag, Trash2, Weight } from "lucide-react";
+import { getCategoryIcon } from "../lib/icons";
+import { sanitizeExternalUrl } from "../lib/packMetrics";
 import type { Item } from "../types";
 import { BrandBadge } from "./BrandBadge";
-import { getCategoryIcon } from "../lib/icons";
 
-export function ItemCard({ item, onEdit, onDelete, onBuy }: { item: Item, onEdit?: () => void, onDelete?: () => void, onBuy?: () => void }) {
-  const defaultCurrency = typeof window !== 'undefined' ? (localStorage.getItem('preferred_devise') || '€') : '€';
+export function ItemCard({
+  item,
+  onEdit,
+  onDelete,
+  onBuy,
+}: {
+  item: Item;
+  onEdit?: () => void;
+  onDelete?: () => void;
+  onBuy?: () => void;
+}) {
+  const defaultCurrency =
+    typeof window !== "undefined" ? localStorage.getItem("preferred_devise") || "€" : "€";
   const displayCurrency = item.currency || defaultCurrency;
+  const safeUrl = sanitizeExternalUrl(item.url);
+  const safeImageUrl = sanitizeExternalUrl(item.image_url);
 
   return (
-    <div className="group flex flex-col bg-[var(--bg-color)] border border-[var(--border-color)] rounded-[16px] overflow-hidden hover:border-[var(--color-primary)]/40 hover:shadow-lg hover:-translate-y-1 transition-all duration-300 ease-out">
+    <article className="group flex flex-col bg-[var(--bg-color)] border border-[var(--border-color)] rounded-2xl overflow-hidden hover:border-[var(--color-primary)]/45 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 ease-out h-full">
       {/* Image container */}
-      <div className="h-48 bg-[var(--surface-color)] relative flex items-center justify-center overflow-hidden">
-        {item.image_url ? (
-          <img src={item.image_url} alt={item.name} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
+      <div className="h-44 bg-[var(--surface-color)] relative flex items-center justify-center overflow-hidden">
+        {safeImageUrl ? (
+          <img
+            src={safeImageUrl}
+            alt={item.name}
+            loading="lazy"
+            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
         ) : (
-          <div className="text-[var(--text-muted)] opacity-[0.15] transform scale-[5]">
-             {getCategoryIcon(item.category)}
+          <div className="text-[var(--text-muted)] opacity-[0.15] transform scale-[4.5]">
+            {getCategoryIcon(item.category)}
           </div>
         )}
-        
+
         {/* Badge catégorie en haut à gauche */}
         <div className="absolute top-3 left-3 flex gap-2 z-10">
           <span className="bg-[var(--bg-color)]/90 backdrop-blur-md text-[var(--text-color)] text-xs font-semibold px-3 py-1.5 rounded-full border border-[var(--border-color)] shadow-sm flex items-center gap-1.5">
@@ -27,76 +46,103 @@ export function ItemCard({ item, onEdit, onDelete, onBuy }: { item: Item, onEdit
           </span>
         </div>
 
-        {/* Badge Marque/Logo flottant au centre haut */}
-        <BrandBadge brandName={item.brand} />
+        {/* Badge Marque en bas à gauche */}
+        <BrandBadge brandName={item.brand ?? undefined} />
 
-        {/* Boutons d'action en haut à droite */}
-        <div className="absolute top-3 right-3 flex gap-2 flex-wrap justify-end">
+        {/* Boutons d'action en haut à droite (cibles tactiles agrandies) */}
+        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5 z-10">
           {item.quantity > 1 && (
-            <span className="bg-[var(--bg-color)]/90 backdrop-blur-md text-[var(--text-color)] text-xs px-2.5 py-1.5 rounded-full font-bold shadow-sm border border-[var(--border-color)]">
+            <span className="bg-[var(--bg-color)]/90 backdrop-blur-md text-[var(--text-color)] text-xs px-2.5 py-1.5 rounded-full font-bold shadow-sm border border-[var(--border-color)] tabular-nums">
               x{item.quantity}
             </span>
           )}
-          <button 
-            onClick={onEdit}
-            className="p-1.5 bg-[var(--bg-color)]/90 backdrop-blur-md rounded-full text-[var(--text-color)] hover:text-[var(--color-primary)] hover:border-[var(--color-primary)] transition-all shadow-sm border border-[var(--border-color)]"
-            title="Modifier"
-          >
-            <Edit2 size={16} />
-          </button>
-          <button 
-            onClick={onDelete}
-            className="p-1.5 bg-[var(--bg-color)]/90 backdrop-blur-md rounded-full text-[var(--text-color)] hover:text-red-500 hover:border-red-500 transition-all shadow-sm border border-[var(--border-color)] cursor-pointer relative z-10"
-            title="Supprimer"
-          >
-            <Trash2 size={16} />
-          </button>
+          {onEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              aria-label={`Modifier ${item.name}`}
+              title="Modifier"
+              className="w-9 h-9 flex items-center justify-center bg-[var(--bg-color)]/90 backdrop-blur-md rounded-full text-[var(--text-color)] hover:text-[var(--color-primary)] hover:border-[var(--color-primary)] transition-all shadow-sm border border-[var(--border-color)]"
+            >
+              <Edit2 size={15} />
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={onDelete}
+              aria-label={`Supprimer ${item.name}`}
+              title="Supprimer"
+              className="w-9 h-9 flex items-center justify-center bg-[var(--bg-color)]/90 backdrop-blur-md rounded-full text-[var(--text-color)] hover:text-red-500 hover:border-red-500 transition-all shadow-sm border border-[var(--border-color)]"
+            >
+              <Trash2 size={15} />
+            </button>
+          )}
         </div>
       </div>
 
       {/* Content */}
-      <div className="p-5 flex flex-col flex-grow">
-        <div className="flex justify-between items-start gap-2 mb-4">
-          {item.url ? (
-            <a href={item.url} target="_blank" rel="noreferrer" className="font-semibold text-lg leading-snug tracking-tight text-[var(--text-color)] hover:text-[var(--color-primary)] transition-colors underline decoration-[var(--border-color)] hover:decoration-[var(--color-primary)] underline-offset-4">
+      <div className="p-4 sm:p-5 flex flex-col flex-grow">
+        <div className="flex justify-between items-start gap-2 mb-2">
+          {safeUrl ? (
+            <a
+              href={safeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-base sm:text-lg leading-snug tracking-tight text-[var(--text-color)] hover:text-[var(--color-primary)] transition-colors underline decoration-[var(--border-color)] hover:decoration-[var(--color-primary)] underline-offset-4"
+            >
               {item.name}
             </a>
           ) : (
-            <h3 className="font-semibold text-lg leading-snug tracking-tight text-[var(--text-color)]">{item.name}</h3>
+            <h3 className="font-semibold text-base sm:text-lg leading-snug tracking-tight text-[var(--text-color)]">
+              {item.name}
+            </h3>
           )}
-          {item.url && (
-            <div className="text-[var(--text-muted)] mt-1 opacity-50">
-              <ExternalLink size={16} />
-            </div>
+          {safeUrl && (
+            <span className="text-[var(--text-muted)] mt-1 opacity-50 shrink-0" aria-hidden="true">
+              <ExternalLink size={15} />
+            </span>
           )}
         </div>
 
+        {item.notes && (
+          <p className="text-xs text-[var(--text-muted)] line-clamp-2 mb-3 leading-relaxed">
+            {item.notes}
+          </p>
+        )}
+
         {/* Footer actions / metrics */}
-        <div className="mt-auto pt-4 border-t border-[var(--border-color)] flex items-center justify-between gap-4 text-sm">
-          <div className="flex items-center gap-4 flex-wrap">
+        <div className="mt-auto pt-3.5 border-t border-[var(--border-color)] flex items-center justify-between gap-3 text-sm tabular-nums">
+          <div className="flex items-center gap-3.5 flex-wrap">
             <div className="flex items-center gap-1.5 font-semibold text-[var(--text-color)]">
-              <Weight size={16} className="text-[var(--color-primary)]" />
-              <span>{item.weight} <span className="text-[var(--text-muted)] font-normal">g</span></span>
+              <Weight size={15} className="text-[var(--color-primary)]" />
+              <span>
+                {item.weight} <span className="text-[var(--text-muted)] font-normal">g</span>
+              </span>
             </div>
             {(item.price ?? 0) > 0 && (
               <div className="flex items-center gap-1.5 text-[var(--text-color)] font-medium">
-                <Tag size={16} className="text-[var(--text-muted)]" />
-                <span>{item.price} <span className="text-[var(--text-muted)] font-normal">{displayCurrency}</span></span>
+                <Tag size={15} className="text-[var(--text-muted)]" />
+                <span>
+                  {item.price}{" "}
+                  <span className="text-[var(--text-muted)] font-normal">{displayCurrency}</span>
+                </span>
               </div>
             )}
           </div>
 
           {onBuy && (
-            <button 
-              onClick={onBuy} 
-              className="flex items-center gap-1.5 bg-[var(--color-primary)] text-white px-3 py-1.5 rounded-[10px] text-[13px] font-bold hover:brightness-110 shadow-sm active:scale-95 transition-all flex-shrink-0"
+            <button
+              type="button"
+              onClick={onBuy}
+              className="flex items-center gap-1.5 bg-[var(--color-primary)] text-white px-3 py-1.5 rounded-xl text-xs font-bold hover:brightness-110 shadow-sm active:scale-95 transition-all flex-shrink-0"
             >
-              <CheckCircle2 size={14} /> 
+              <CheckCircle2 size={14} />
               <span>Acheté</span>
             </button>
           )}
         </div>
       </div>
-    </div>
+    </article>
   );
 }

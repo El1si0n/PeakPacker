@@ -7,9 +7,16 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies & Build outputs
 node_modules
 dist
 dist-ssr
+dev-dist
+
+# Environment variables & secrets (never commit real .env files)
+.env
+.env.*
+!.env.example
 *.local
 
 # Editor directories and files

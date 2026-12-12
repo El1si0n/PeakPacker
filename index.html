@@ -1,32 +1,35 @@
 <!doctype html>
-<html lang="en">
+<html lang="fr">
 
 <head>
   <meta charset="UTF-8" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <link rel="apple-touch-icon" href="/pwa-192x192.png" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="format-detection" content="telephone=no, date=no, email=no, address=no" />
   <meta name="theme-color" id="theme-color-meta" content="#ffffff" />
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 
   <!-- SEO Standard -->
-  <title>PeakPacker — Gestion de Sac, Trek & Bivouac</title>
+  <title>PeakPacker — Gestion de Sac, Trek &amp; Bivouac</title>
   <meta name="description" content="Organisez votre inventaire de randonnée, optimisez le poids de votre sac à dos et documentez vos spots de bivouac." />
 
   <!-- Open Graph / Facebook / Discord / Slack -->
   <meta property="og:type" content="website" />
+  <meta property="og:locale" content="fr_FR" />
   <meta property="og:url" content="https://peakpacker.elision.dev/" />
-  <meta property="og:title" content="PeakPacker — Gestion de Sac, Trek & Bivouac" />
+  <meta property="og:title" content="PeakPacker — Gestion de Sac, Trek &amp; Bivouac" />
   <meta property="og:description" content="Organisez votre inventaire de randonnée, optimisez le poids de votre sac à dos et documentez vos spots de bivouac." />
   <meta property="og:image" content="https://peakpacker.elision.dev/og-image.png" />
 
   <!-- Twitter / X -->
-  <meta property="twitter:card" content="summary_large_image" />
-  <meta property="twitter:url" content="https://peakpacker.elision.dev/" />
-  <meta property="twitter:title" content="PeakPacker — Gestion de Sac, Trek & Bivouac" />
-  <meta property="twitter:image" content="https://peakpacker.elision.dev/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:url" content="https://peakpacker.elision.dev/" />
+  <meta name="twitter:title" content="PeakPacker — Gestion de Sac, Trek &amp; Bivouac" />
+  <meta name="twitter:description" content="Organisez votre inventaire de randonnée, optimisez le poids de votre sac à dos et documentez vos spots de bivouac." />
+  <meta name="twitter:image" content="https://peakpacker.elision.dev/og-image.png" />
 </head>
 
 <body>
@@ -38,7 +41,8 @@
           savedTheme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         }
         document.documentElement.setAttribute("data-theme", savedTheme);
-        document.getElementById("theme-color-meta").setAttribute("content", savedTheme === "dark" ? "#0a0a0a" : "#ffffff");
+        var meta = document.getElementById("theme-color-meta");
+        if (meta) meta.setAttribute("content", savedTheme === "dark" ? "#0a0a0a" : "#ffffff");
       } catch (e) { }
     })();
   </script>

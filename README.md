@@ -1,73 +1,42 @@
-# React + TypeScript + Vite
+# PeakPacker
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Application web progressive (**PWA**) dédiée aux randonneurs et adeptes du trek ultra-léger pour organiser leur matériel, concevoir leurs configurations de sac à plusieurs, préparer leur check-list de départ et cartographier leurs bivouacs.
 
-Currently, two official plugins are available:
+## Fonctionnalités principales
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Inventaire** : Base de données personnelle d'équipements (poids au gramme près, prix, devise, marque, notes, photo compressée en WebP ou URL, catalogue de matériel pré-rempli, import/export CSV).
+- **Configurations de Sac (`/sac` & `/sac/:id`)** : Calcul en temps réel du *Poids de base*, des *Consommables*, du *Porté sur soi* et du *Total sur le dos*, répartition graphique par catégorie, collaboration temps réel multi-équipiers et publication en lecture seule (`/share/:id`).
+- **Check-list (`/checkpoint`)** : Liste de préparation par catégories réordonnable par glisser-déposer, import automatique depuis un sac et impression PDF de terrain.
+- **Carnet de Bivouac (`/bivouac`)** : Carte interactive (Voyager, Topo, Satellite, Dark) et liste des spots avec géolocalisation GPS, météo, note et photos compressées.
+- **Achats / Radar (`/radar`)** : Suivi des futurs achats, calcul du budget cible et transfert en un clic vers l'inventaire.
 
-## React Compiler
+## Stack technique
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- **Frontend** : React 19, TypeScript 6 (`strict` + `noUncheckedIndexedAccess`), Vite 8, Tailwind CSS v4, React Router 7, Recharts 3, React-Leaflet 5, `@dnd-kit`, `vite-plugin-pwa`.
+- **Backend** : Supabase (PostgreSQL avec Row-Level Security, Auth, Realtime, Storage WebP).
+- **Qualité & Garde-fous IA** : ESLint 9 (`--max-warnings 0`), Vitest, Zod, `AGENTS.md`, `.agents/hooks.json`, GitHub Actions CI, Docker multi-stage + Nginx (Coolify).
 
-## Expanding the ESLint configuration
+## Démarrage rapide en local
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+1. Installer les dépendances :
+   ```bash
+   npm install
+   ```
+2. Configurer les variables d'environnement :
+   ```bash
+   cp .env.example .env
+   # Renseigner VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY
+   ```
+3. Initialiser ou mettre à jour la base Supabase :
+   Exécuter le script idempotent [`supabase/schema.sql`](./supabase/schema.sql) dans le *SQL Editor* du dashboard Supabase.
+4. Lancer le serveur de développement :
+   ```bash
+   npm run dev
+   ```
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+## Vérification qualité
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
-
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm run check   # Typecheck (tsc -b) + ESLint (0 warning) + Tests unitaires (Vitest)
+npm run build   # Build de production PWA dans dist/
 ```
