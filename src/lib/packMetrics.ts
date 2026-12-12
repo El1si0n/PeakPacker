@@ -1,10 +1,34 @@
 import { CATEGORIES, type Category, type CategoryWeightSlice, type Item, type PackItem, type PackMetrics } from "../types";
 
+const CATEGORY_ALIASES: Record<string, Category> = {
+  pack: "Sac",
+  backpack: "Sac",
+  shelter: "Abri",
+  tent: "Abri",
+  sleep: "Couchage",
+  "sleeping system": "Couchage",
+  clothing: "Vêtements",
+  clothes: "Vêtements",
+  vetements: "Vêtements",
+  cooking: "Cuisine",
+  kitchen: "Cuisine",
+  food: "Nourriture",
+  water: "Hydratation",
+  hydration: "Hydratation",
+  hygiene: "Hygiène",
+  "first aid": "Secours",
+  medical: "Secours",
+  electronics: "Électronique",
+  electronique: "Électronique",
+  accessories: "Accessoires",
+};
+
 export function normalizeCategory(raw?: string | null): Category {
   if (!raw) return "Autre";
-  const trimmed = raw.trim();
-  const exact = CATEGORIES.find((c) => c.toLowerCase() === trimmed.toLowerCase());
-  return exact ?? "Autre";
+  const lower = raw.trim().toLowerCase();
+  const exact = CATEGORIES.find((c) => c.toLowerCase() === lower);
+  if (exact) return exact;
+  return CATEGORY_ALIASES[lower] ?? "Autre";
 }
 
 export function sanitizeExternalUrl(raw?: string | null): string | undefined {
@@ -90,4 +114,15 @@ export function matchesItemSearch(item: Pick<Item, "name" | "brand" | "notes" | 
     (item.notes?.toLowerCase().includes(q) ?? false) ||
     item.category.toLowerCase().includes(q)
   );
+}
+
+export function formatSpotDate(rawDate?: string): string {
+  if (!rawDate) return "Date non renseignée";
+  const parsed = new Date(rawDate);
+  if (Number.isNaN(parsed.getTime())) return rawDate;
+  return parsed.toLocaleDateString("fr-FR", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
 }

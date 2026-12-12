@@ -272,8 +272,34 @@ export default function Radar() {
       ) : filteredItems.length === 0 ? (
         <EmptyState
           icon={<RadarIcon size={40} className="stroke-[1.5]" />}
-          title="Aucune cible repérée"
-          description="Ajoutez ici vos prochains équipements (tente, duvet, réchaud...) pour comparer prix et poids avant d'acheter."
+          title={items.length === 0 ? "Aucune cible repérée" : "Aucun résultat"}
+          description={
+            items.length === 0
+              ? "Ajoutez ici vos prochains équipements (tente, duvet, réchaud...) pour comparer prix et poids avant d'acheter."
+              : "Aucun équipement de votre liste d'achats ne correspond à cette recherche."
+          }
+          action={
+            items.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingItem(null);
+                  setIsModalOpen(true);
+                }}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[var(--color-primary)] text-white font-bold text-sm shadow-lg shadow-[var(--color-primary)]/20 hover:brightness-110 transition-all"
+              >
+                <Plus size={18} /> Ajouter un futur achat
+              </button>
+            ) : searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--surface-color)] border border-[var(--border-color)] text-[var(--text-color)] font-semibold text-sm hover:border-[var(--color-primary)] transition-all"
+              >
+                Effacer la recherche
+              </button>
+            ) : undefined
+          }
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">

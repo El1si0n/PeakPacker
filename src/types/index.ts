@@ -165,3 +165,5 @@ export interface UserStats {
   bags: number;
   bivouacs: number;
 }
+
+export type InventorySort = "name" | "weight-asc" | "weight-desc" | "price-asc" | "price-desc";
