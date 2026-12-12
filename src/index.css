@@ -35,12 +35,25 @@
 
   body {
     background-color: var(--bg-color);
+    background-image: radial-gradient(
+      ellipse 75% 320px at 50% -110px,
+      rgba(255, 90, 0, 0.08),
+      transparent 70%
+    );
+    background-repeat: no-repeat;
     color: var(--text-color);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     margin: 0;
     padding: 0;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
   }
 }
 

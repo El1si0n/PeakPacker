@@ -113,18 +113,19 @@ export function UserMenu({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
       variant: "danger",
       onConfirm: async () => {
         if (!user) return;
-        const { fullAccountDeleted } = await accountService.deleteOwnAccount(user.id);
-        if (fullAccountDeleted) {
-          toast({ message: "Votre compte et toutes vos données ont été supprimés.", type: "success" });
-        } else {
+        try {
+          await accountService.deleteOwnAccount();
           toast({
-            message:
-              "Vos équipements, sacs et bivouacs ont été effacés. Exécutez supabase/schema.sql (fonction delete_user) ou contactez le support pour supprimer l'identifiant Auth.",
-            type: "info",
-            duration: 6000,
+            message: "Votre compte et toutes vos données ont été supprimés.",
+            type: "success",
+          });
+          await signOut();
+        } catch (err) {
+          toast({
+            message: translateSupabaseError(err, "Erreur lors de la suppression du compte."),
+            type: "error",
           });
         }
-        await signOut();
       },
     });
   };

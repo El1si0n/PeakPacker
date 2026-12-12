@@ -1,6 +1,8 @@
 import { compressImageToWebP } from "../lib/imageCompression";
 import { normalizeCategory } from "../lib/packMetrics";
+import { parseSharedPackItems } from "../lib/sharedPackSchema";
 import { supabase } from "../lib/supabase";
+import type { Database, Json } from "../types/database.types";
 import type {
   BagCollaborator,
   BagSummaryForChecklist,
@@ -14,6 +16,8 @@ import type {
   TaskCategory,
   UserStats,
 } from "../types";
+
+type InventoryUpdate = Database["public"]["Tables"]["inventory"]["Update"];
 
 const CACHE_PREFIX = "peakpacker_cache_v1_";
 
@@ -85,7 +89,10 @@ export const storageService = {
   removeIfOwned: removeStorageImageIfOwned,
 };
 
-function buildItemPayload(itemData: Partial<ItemDraft>, fallbackCurrency?: string): Record<string, unknown> {
+function buildItemFields(
+  itemData: Partial<ItemDraft>,
+  fallbackCurrency?: string
+): Omit<InventoryUpdate, "id" | "user_id" | "created_at"> & { name: string } {
   const preferred = fallbackCurrency || localStorage.getItem("preferred_devise") || "€";
   return {
     name: (itemData.name ?? "").trim(),
@@ -96,7 +103,9 @@ function buildItemPayload(itemData: Partial<ItemDraft>, fallbackCurrency?: strin
     currency: itemData.currency || preferred,
     url: itemData.url?.trim() || null,
     image_url: itemData.image_url?.trim() || null,
-    quantity: Number.isFinite(itemData.quantity) ? Math.max(1, Math.round(itemData.quantity ?? 1)) : 1,
+    quantity: Number.isFinite(itemData.quantity)
+      ? Math.max(1, Math.round(itemData.quantity ?? 1))
+      : 1,
     notes: itemData.notes?.trim() || null,
   };
 }
@@ -122,7 +131,7 @@ export const inventoryService = {
       throw error;
     }
 
-    const items = ((data ?? []) as Item[]).map((item) => ({
+    const items: Item[] = (data ?? []).map((item) => ({
       ...item,
       category: normalizeCategory(item.category),
     }));
@@ -131,54 +140,27 @@ export const inventoryService = {
   },
 
   async save(userId: string, itemData: Partial<ItemDraft>): Promise<void> {
-    const payload = buildItemPayload(itemData);
+    const fields = buildItemFields(itemData);
 
     if (itemData.id) {
-      const { error } = await supabase.from("inventory").update(payload).eq("id", itemData.id);
-      if (error) {
-        if (error.message?.includes("currency")) {
-          delete payload.currency;
-          const retry = await supabase.from("inventory").update(payload).eq("id", itemData.id);
-          if (retry.error) throw retry.error;
-          return;
-        }
-        throw error;
-      }
+      const { error } = await supabase.from("inventory").update(fields).eq("id", itemData.id);
+      if (error) throw error;
     } else {
-      const insertPayload: Record<string, unknown> = { ...payload, user_id: userId };
-      const { error } = await supabase.from("inventory").insert(insertPayload);
-      if (error) {
-        if (error.message?.includes("currency")) {
-          delete insertPayload.currency;
-          const retry = await supabase.from("inventory").insert(insertPayload);
-          if (retry.error) throw retry.error;
-          return;
-        }
-        throw error;
-      }
+      const { error } = await supabase
+        .from("inventory")
+        .insert({ ...fields, user_id: userId });
+      if (error) throw error;
     }
   },
 
   async insertMany(userId: string, drafts: ReadonlyArray<ItemDraft>): Promise<void> {
     if (drafts.length === 0) return;
-    const rows: Array<Record<string, unknown>> = drafts.map((d) => ({
-      ...buildItemPayload(d),
+    const rows = drafts.map((d) => ({
+      ...buildItemFields(d),
       user_id: userId,
     }));
     const { error } = await supabase.from("inventory").insert(rows);
-    if (error) {
-      if (error.message?.includes("currency")) {
-        const withoutCurrency = rows.map((row) => {
-          const copy: Record<string, unknown> = { ...row };
-          delete copy.currency;
-          return copy;
-        });
-        const retry = await supabase.from("inventory").insert(withoutCurrency);
-        if (retry.error) throw retry.error;
-        return;
-      }
-      throw error;
-    }
+    if (error) throw error;
   },
 
   async remove(id: string, imageUrl?: string | null): Promise<void> {
@@ -197,7 +179,7 @@ interface RawBagItemRow {
   is_worn: boolean;
   quantity: number;
   assigned_to?: string | null;
-  item: Item | null;
+  item: Database["public"]["Tables"]["inventory"]["Row"] | null;
 }
 
 interface RawBagRow {
@@ -216,13 +198,14 @@ export const bagsService = {
   },
 
   async fetchAllWithInventory(userId: string): Promise<{ configs: PackConfig[]; inventory: Item[] }> {
-    const [{ data: invData, error: invError }, { data: bagsData, error: bagsError }] = await Promise.all([
-      supabase.from("inventory").select("*").order("created_at", { ascending: false }),
-      supabase
-        .from("bags")
-        .select("*, bag_items(*, item:inventory(*)), bag_collaborators(user_id, role, email)")
-        .order("created_at", { ascending: false }),
-    ]);
+    const [{ data: invData, error: invError }, { data: bagsData, error: bagsError }] =
+      await Promise.all([
+        supabase.from("inventory").select("*").order("created_at", { ascending: false }),
+        supabase
+          .from("bags")
+          .select("*, bag_items(*, item:inventory(*)), bag_collaborators(user_id, role, email)")
+          .order("created_at", { ascending: false }),
+      ]);
 
     if (invError || bagsError) {
       const cached = this.getCached(userId);
@@ -230,12 +213,12 @@ export const bagsService = {
       throw invError || bagsError;
     }
 
-    const inventory = ((invData ?? []) as Item[]).map((i) => ({
+    const inventory: Item[] = (invData ?? []).map((i) => ({
       ...i,
       category: normalizeCategory(i.category),
     }));
 
-    const rawBags = (bagsData ?? []) as RawBagRow[];
+    const rawBags = (bagsData ?? []) as unknown as RawBagRow[];
     const configs: PackConfig[] = rawBags
       .filter((b) => {
         if (b.user_id === userId) return true;
@@ -249,7 +232,10 @@ export const bagsService = {
         invite_token: b.invite_token,
         collaborators: b.bag_collaborators ?? [],
         items: (b.bag_items ?? [])
-          .filter((bi): bi is RawBagItemRow & { item: Item } => bi.item !== null && bi.item !== undefined)
+          .filter(
+            (bi): bi is RawBagItemRow & { item: Database["public"]["Tables"]["inventory"]["Row"] } =>
+              bi.item !== null && bi.item !== undefined
+          )
           .map((bi) => ({
             id: bi.id,
             item: {
@@ -271,7 +257,9 @@ export const bagsService = {
   async fetchChecklistSummaries(userId: string): Promise<BagSummaryForChecklist[]> {
     const { data, error } = await supabase
       .from("bags")
-      .select("id, name, icon, user_id, bag_collaborators(user_id), bag_items(quantity, assigned_to, item:inventory(name))");
+      .select(
+        "id, name, icon, user_id, bag_collaborators(user_id), bag_items(quantity, assigned_to, item:inventory(name))"
+      );
 
     if (error || !data) return [];
 
@@ -292,21 +280,33 @@ export const bagsService = {
       .single();
 
     if (error || !data) throw error ?? new Error("Impossible de créer le sac");
-    const bagId = (data as { id: string }).id;
 
     await supabase.from("bag_collaborators").insert({
-      bag_id: bagId,
+      bag_id: data.id,
       user_id: userId,
       email: userEmail,
       role: "owner",
     });
 
-    return bagId;
+    return data.id;
   },
 
-  async updateBag(bagId: string, updates: { name?: string; icon?: string }): Promise<void> {
+  async updateBag(
+    bagId: string,
+    updates: { name?: string; icon?: string; invite_token?: string }
+  ): Promise<void> {
     const { error } = await supabase.from("bags").update(updates).eq("id", bagId);
     if (error) throw error;
+  },
+
+  async regenerateInviteToken(bagId: string): Promise<string> {
+    const nextToken = crypto.randomUUID();
+    const { error } = await supabase
+      .from("bags")
+      .update({ invite_token: nextToken })
+      .eq("id", bagId);
+    if (error) throw error;
+    return nextToken;
   },
 
   async deleteBag(bagId: string): Promise<void> {
@@ -323,34 +323,16 @@ export const bagsService = {
     if (error) throw error;
   },
 
-  async joinBagByToken(tokenOrId: string, userId: string, userEmail: string): Promise<string> {
+  async joinBagByToken(tokenOrId: string, _userId: string, userEmail: string): Promise<string> {
     const { data: rpcBagId, error: rpcError } = await supabase.rpc("join_bag_by_token", {
       token_or_id: tokenOrId,
       user_email: userEmail || "Anonyme",
     });
 
-    if (!rpcError && typeof rpcBagId === "string" && rpcBagId) {
-      return rpcBagId;
+    if (rpcError || !rpcBagId) {
+      throw rpcError ?? new Error("Sac introuvable ou lien expiré.");
     }
-
-    // Fallback de compatibilité si la RPC n'est pas encore installée dans Supabase
-    const { data: existing } = await supabase
-      .from("bag_collaborators")
-      .select("id")
-      .eq("bag_id", tokenOrId)
-      .eq("user_id", userId)
-      .maybeSingle();
-
-    if (!existing) {
-      const { error } = await supabase.from("bag_collaborators").insert({
-        bag_id: tokenOrId,
-        user_id: userId,
-        email: userEmail || "Anonyme",
-        role: "member",
-      });
-      if (error) throw error;
-    }
-    return tokenOrId;
+    return rpcBagId;
   },
 
   async duplicateBag(userId: string, userEmail: string, sourceBag: PackConfig): Promise<string> {
@@ -365,10 +347,9 @@ export const bagsService = {
       .single();
 
     if (bagError || !newBag) throw bagError ?? new Error("Impossible de dupliquer le sac");
-    const newBagId = (newBag as { id: string }).id;
 
     await supabase.from("bag_collaborators").insert({
-      bag_id: newBagId,
+      bag_id: newBag.id,
       user_id: userId,
       email: userEmail,
       role: "owner",
@@ -378,7 +359,7 @@ export const bagsService = {
       const itemsPayload = sourceBag.items
         .filter((pi) => Boolean(pi.item?.id))
         .map((pi: PackItem) => ({
-          bag_id: newBagId,
+          bag_id: newBag.id,
           inventory_id: pi.item.id,
           is_consumable: pi.isConsumable,
           is_worn: pi.isWorn,
@@ -392,7 +373,7 @@ export const bagsService = {
       }
     }
 
-    return newBagId;
+    return newBag.id;
   },
 
   async addItemToBag(bagId: string, inventoryId: string, assignedTo: string): Promise<PackItem> {
@@ -428,7 +409,12 @@ export const bagsService = {
 
   async updateBagItem(
     bagItemId: string,
-    updates: { is_consumable?: boolean; is_worn?: boolean; quantity?: number; assigned_to?: string }
+    updates: {
+      is_consumable?: boolean;
+      is_worn?: boolean;
+      quantity?: number;
+      assigned_to?: string;
+    }
   ): Promise<void> {
     const { error } = await supabase.from("bag_items").update(updates).eq("id", bagItemId);
     if (error) throw error;
@@ -437,6 +423,26 @@ export const bagsService = {
   async removeBagItem(bagItemId: string): Promise<void> {
     const { error } = await supabase.from("bag_items").delete().eq("id", bagItemId);
     if (error) throw error;
+  },
+
+  subscribeToBag(bagId: string, onChange: () => void): () => void {
+    const channel = supabase
+      .channel(`bag_${bagId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "bag_items", filter: `bag_id=eq.${bagId}` },
+        () => onChange()
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "bags", filter: `id=eq.${bagId}` },
+        () => onChange()
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
   },
 };
 
@@ -470,7 +476,12 @@ export const tasksService = {
     return tasks;
   },
 
-  async create(userId: string, category: TaskCategory, orderIndex: number, text = ""): Promise<Task> {
+  async create(
+    userId: string,
+    category: TaskCategory,
+    orderIndex: number,
+    text = ""
+  ): Promise<Task> {
     const { data, error } = await supabase
       .from("tasks")
       .insert({
@@ -487,8 +498,20 @@ export const tasksService = {
     return data as Task;
   },
 
-  async update(taskId: string, updates: Partial<Pick<Task, "text" | "completed" | "order_index">>): Promise<void> {
+  async update(
+    taskId: string,
+    updates: Partial<Pick<Task, "text" | "completed" | "order_index">>
+  ): Promise<void> {
     const { error } = await supabase.from("tasks").update(updates).eq("id", taskId);
+    if (error) throw error;
+  },
+
+  async uncheckAll(userId: string): Promise<void> {
+    const { error } = await supabase
+      .from("tasks")
+      .update({ completed: false })
+      .eq("user_id", userId)
+      .eq("completed", true);
     if (error) throw error;
   },
 
@@ -512,7 +535,10 @@ export const tasksService = {
     itemNames: ReadonlyArray<string>
   ): Promise<Task[]> {
     if (existingIdsToDelete.length > 0) {
-      const { error: delError } = await supabase.from("tasks").delete().in("id", [...existingIdsToDelete]);
+      const { error: delError } = await supabase
+        .from("tasks")
+        .delete()
+        .in("id", [...existingIdsToDelete]);
       if (delError) throw delError;
     }
 
@@ -567,7 +593,10 @@ export const bivouacService = {
       throw error;
     }
 
-    const logs = (data ?? []) as BivouacLog[];
+    const logs: BivouacLog[] = (data ?? []).map((row) => ({
+      ...row,
+      description: row.description ?? "",
+    }));
     this.setCached(userId, logs);
     return logs;
   },
@@ -602,12 +631,16 @@ export const bivouacService = {
         .select()
         .single();
       if (error || !data) throw error ?? new Error("Impossible de mettre à jour le spot");
-      return data as BivouacLog;
+      return { ...data, description: data.description ?? "" };
     }
 
-    const { data, error } = await supabase.from("bivouac_spots").insert(payload).select().single();
+    const { data, error } = await supabase
+      .from("bivouac_spots")
+      .insert(payload)
+      .select()
+      .single();
     if (error || !data) throw error ?? new Error("Impossible d'enregistrer le spot");
-    return data as BivouacLog;
+    return { ...data, description: data.description ?? "" };
   },
 
   async remove(spotId: string, imageUrl?: string | null): Promise<void> {
@@ -638,7 +671,7 @@ export const radarService = {
       throw error;
     }
 
-    const items = ((data ?? []) as Item[]).map((i) => ({
+    const items: Item[] = (data ?? []).map((i) => ({
       ...i,
       category: normalizeCategory(i.category),
     }));
@@ -646,32 +679,24 @@ export const radarService = {
     return items;
   },
 
-  async save(userId: string, itemData: Partial<ItemDraft>, fallbackCurrency?: string): Promise<void> {
-    const payload = buildItemPayload(itemData, fallbackCurrency);
+  async save(
+    userId: string,
+    itemData: Partial<ItemDraft>,
+    fallbackCurrency?: string
+  ): Promise<void> {
+    const fields = buildItemFields(itemData, fallbackCurrency);
 
     if (itemData.id) {
-      const { error } = await supabase.from("radar_items").update(payload).eq("id", itemData.id);
-      if (error) {
-        if (error.message?.includes("currency")) {
-          delete payload.currency;
-          const retry = await supabase.from("radar_items").update(payload).eq("id", itemData.id);
-          if (retry.error) throw retry.error;
-          return;
-        }
-        throw error;
-      }
+      const { error } = await supabase
+        .from("radar_items")
+        .update(fields)
+        .eq("id", itemData.id);
+      if (error) throw error;
     } else {
-      const insertPayload: Record<string, unknown> = { ...payload, user_id: userId };
-      const { error } = await supabase.from("radar_items").insert(insertPayload);
-      if (error) {
-        if (error.message?.includes("currency")) {
-          delete insertPayload.currency;
-          const retry = await supabase.from("radar_items").insert(insertPayload);
-          if (retry.error) throw retry.error;
-          return;
-        }
-        throw error;
-      }
+      const { error } = await supabase
+        .from("radar_items")
+        .insert({ ...fields, user_id: userId });
+      if (error) throw error;
     }
   },
 
@@ -704,16 +729,38 @@ export const radarService = {
 // 6. PARTAGE PUBLIC EN LECTURE SEULE
 // ==========================================
 export const shareService = {
-  async publishPack(userId: string, name: string, items: ReadonlyArray<PackItem>): Promise<string> {
+  async publishPack(
+    userId: string,
+    name: string,
+    items: ReadonlyArray<PackItem>
+  ): Promise<string> {
     const shareId = crypto.randomUUID();
     const { error } = await supabase.from("public_shared_packs").insert({
       id: shareId,
       name,
       user_id: userId,
-      data: items,
+      data: items as unknown as Json,
     });
     if (error) throw error;
     return shareId;
+  },
+
+  async fetchUserPublishedPacks(
+    userId: string
+  ): Promise<Array<{ id: string; name: string; created_at: string }>> {
+    const { data, error } = await supabase
+      .from("public_shared_packs")
+      .select("id, name, created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false });
+
+    if (error || !data) return [];
+    return data;
+  },
+
+  async deletePublishedPack(shareId: string): Promise<void> {
+    const { error } = await supabase.from("public_shared_packs").delete().eq("id", shareId);
+    if (error) throw error;
   },
 
   async fetchSharedPack(id: string): Promise<SharedPackRecord | null> {
@@ -726,21 +773,13 @@ export const shareService = {
     if (error) throw error;
     if (!data) return null;
 
-    const record = data as {
-      id: string;
-      user_id?: string | null;
-      name: string;
-      data?: unknown;
-      created_at?: string;
-    };
-
-    const safeItems = Array.isArray(record.data) ? (record.data as PackItem[]) : [];
+    const safeItems = parseSharedPackItems(data.data);
     return {
-      id: record.id,
-      user_id: record.user_id,
-      name: record.name,
+      id: data.id,
+      user_id: data.user_id,
+      name: data.name,
       data: safeItems,
-      created_at: record.created_at,
+      created_at: data.created_at,
     };
   },
 };
@@ -753,7 +792,10 @@ export const accountService = {
     const [{ count: iCount }, { count: bCount }, { count: mCount }] = await Promise.all([
       supabase.from("inventory").select("*", { count: "exact", head: true }).eq("user_id", userId),
       supabase.from("bags").select("*", { count: "exact", head: true }).eq("user_id", userId),
-      supabase.from("bivouac_spots").select("*", { count: "exact", head: true }).eq("user_id", userId),
+      supabase
+        .from("bivouac_spots")
+        .select("*", { count: "exact", head: true })
+        .eq("user_id", userId),
     ]);
 
     return {
@@ -763,26 +805,10 @@ export const accountService = {
     };
   },
 
-  async deleteOwnAccount(userId: string): Promise<{ fullAccountDeleted: boolean }> {
+  async deleteOwnAccount(): Promise<{ fullAccountDeleted: boolean }> {
     const { error } = await supabase.rpc("delete_user");
-    if (!error) {
-      clearUserCache();
-      return { fullAccountDeleted: true };
-    }
-
-    // Si la RPC delete_user n'a pas encore été installée dans Supabase, on nettoie les tables applicatives
-    // et on informe honnêtement l'utilisateur que l'identifiant Auth nécessite la RPC SQL.
-    await Promise.all([
-      supabase.from("bag_items").delete().eq("assigned_to", userId),
-      supabase.from("bag_collaborators").delete().eq("user_id", userId),
-      supabase.from("bags").delete().eq("user_id", userId),
-      supabase.from("inventory").delete().eq("user_id", userId),
-      supabase.from("bivouac_spots").delete().eq("user_id", userId),
-      supabase.from("radar_items").delete().eq("user_id", userId),
-      supabase.from("tasks").delete().eq("user_id", userId),
-      supabase.from("public_shared_packs").delete().eq("user_id", userId),
-    ]);
+    if (error) throw error;
     clearUserCache();
-    return { fullAccountDeleted: false };
+    return { fullAccountDeleted: true };
   },
 };

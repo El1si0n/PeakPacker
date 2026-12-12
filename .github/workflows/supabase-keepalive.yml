@@ -2,7 +2,7 @@ name: Supabase Keep-Alive
 
 on:
   schedule:
-    # Exécution tous les 2 jours sur un créneau creux (04:37 UTC) pour absorber les retards de file GitHub Actions
+    # Exécution tous les 2 jours sur un créneau creux (04:37 UTC) pour absorber les retards GitHub Actions
     - cron: '37 4 */2 * *'
   workflow_dispatch:
 
@@ -10,7 +10,8 @@ jobs:
   ping-supabase:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping Supabase REST API & Auth Health
+      - name: Ping Supabase REST API
+        shell: bash
         env:
           SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
@@ -19,16 +20,28 @@ jobs:
             echo "⚠️ Les secrets VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY ne sont pas configurés dans GitHub Settings > Secrets and variables > Actions."
             exit 1
           fi
+
+          # Normalise l'URL sans slash final ni suffixe /rest/v1 éventuel
+          CLEAN_URL="${SUPABASE_URL%/}"
+          CLEAN_URL="${CLEAN_URL%/rest/v1}"
           echo "Pinging Supabase instance..."
+
+          # Les nouvelles Publishable keys (sb_publishable_...) ne sont pas des JWT :
+          # elles s'utilisent uniquement via le header 'apikey' (sans Authorization: Bearer).
+          CURL_HEADERS=(-H "apikey: $SUPABASE_ANON_KEY")
+          if [[ "$SUPABASE_ANON_KEY" != sb_publishable_* ]]; then
+            CURL_HEADERS+=(-H "Authorization: Bearer $SUPABASE_ANON_KEY")
+          fi
+
           HTTP_STATUS=$(curl -sS --retry 3 --retry-delay 5 --max-time 20 -o /dev/null -w "%{http_code}" \
-            "$SUPABASE_URL/rest/v1/public_shared_packs?select=id&limit=1" \
-            -H "apikey: $SUPABASE_ANON_KEY" \
-            -H "Authorization: Bearer $SUPABASE_ANON_KEY" || echo "000")
+            "$CLEAN_URL/rest/v1/public_shared_packs?select=id&limit=1" \
+            "${CURL_HEADERS[@]}" || echo "000")
+
           echo "Response HTTP status: $HTTP_STATUS"
           if [ "$HTTP_STATUS" -ge 200 ] && [ "$HTTP_STATUS" -lt 300 ]; then
             echo "✅ Supabase est actif !"
           elif [ "$HTTP_STATUS" = "526" ] || [ "$HTTP_STATUS" = "521" ]; then
-            echo "❌ Supabase renvoie HTTP $HTTP_STATUS : le projet Supabase pointé par le secret GitHub VITE_SUPABASE_URL est probablement en pause (ou l'URL dans GitHub Secrets est obsolète). Relancez le projet dans https://supabase.com/dashboard et vérifiez vos GitHub Actions Secrets."
+            echo "❌ Supabase renvoie HTTP $HTTP_STATUS : vérifiez que le projet Supabase est bien actif dans https://supabase.com/dashboard."
             exit 1
           else
             echo "❌ Erreur lors du ping Supabase (HTTP $HTTP_STATUS)"
